@@ -694,3 +694,44 @@
   .detail-dock .detail-add svg { display: none; }
   .detail-dock .detail-add, .detail-dock .detail-buy { font-size: 14px; padding: 0 10px; }
 }
+
+/* ── Notification bell: gentle tilt on a new notification, small mute switch ── */
+.bell-wrap { position: relative; display: inline-flex; align-items: center; }
+.bell-sound { position: absolute; right: -10px; bottom: -8px; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: var(--site-card, #fff); font-size: 9px; line-height: 16px; cursor: pointer; box-shadow: 0 0 0 1px var(--site-line, #dde); opacity: 0; transition: opacity .15s; }
+.bell-wrap:hover .bell-sound, .bell-wrap:focus-within .bell-sound, .bell-sound[aria-pressed="true"] { opacity: 1; }
+@media (hover: none) { .bell-sound { opacity: 1; } }
+.bell-ring svg { transform-origin: 50% 8%; animation: bell-tilt 1.6s ease-in-out infinite; }
+@keyframes bell-tilt {
+  0%, 55%, 100% { transform: rotate(0); }
+  10% { transform: rotate(14deg); } 20% { transform: rotate(-12deg); } 30% { transform: rotate(8deg); } 40% { transform: rotate(-5deg); } 48% { transform: rotate(2deg); }
+}
+@media (prefers-reduced-motion: reduce) { .bell-ring svg { animation: none; } .bell-ring .bell-badge, .bell-ring em { outline: 2px solid var(--site-brand, teal); } }
+
+/* ── Delivery person: claimed (blue) → ready for pickup (green, gently pulsing) ── */
+.trip-status { display: grid; gap: 4px; padding: 14px 16px; margin-bottom: 14px; border: 2px solid #3b82f6; border-radius: 14px; background: color-mix(in srgb, #3b82f6 8%, var(--site-card, #fff)); transition: border-color .4s, background .4s, box-shadow .4s; }
+.trip-status b { font-size: 16px; }
+.trip-status span { font-size: 13px; color: var(--site-muted, #5b6b72); }
+.trip-status.claimed b { color: #1d4ed8; }
+.trip-status.ready { border-color: #16a34a; background: color-mix(in srgb, #16a34a 9%, var(--site-card, #fff)); box-shadow: 0 0 14px rgba(22, 163, 74, .35); animation: ready-pulse 2.4s ease-in-out infinite; }
+.trip-status.ready b { color: #15803d; }
+.trip-status.collected { border-color: var(--site-line, #d9e1e4); background: var(--site-card, #fff); }
+@keyframes ready-pulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(22, 163, 74, .30), 0 0 0 0 rgba(22, 163, 74, .35); }
+  50% { box-shadow: 0 0 18px rgba(22, 163, 74, .45), 0 0 0 7px rgba(22, 163, 74, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .trip-status.ready { animation: none; } }
+.rider-job.available { border-left: 4px solid #3b82f6; padding-left: 10px; }
+.pickup-code-card { border: 2px solid #16a34a; text-align: center; }
+.pickup-code { display: block; margin: 8px 0; font-size: 38px; letter-spacing: .28em; font-variant-numeric: tabular-nums; color: #15803d; }
+.seller-delivery .sd-card { display: grid; gap: 8px; padding: 12px; margin-bottom: 8px; border: 1px solid var(--site-line, #dde); border-radius: 12px; }
+.seller-delivery .sd-card.ready { border-color: #16a34a; }
+.seller-delivery .sd-line.ok { color: #15803d; }
+.seller-delivery .sd-code input { font-size: 20px; letter-spacing: .3em; text-align: center; max-width: 220px; }
+
+/* Admin order cards: the facts an overseer needs at a glance */
+.dlv-oversight { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin: 10px 0 4px; }
+.dlv-oversight div { min-width: 0; }
+.dlv-oversight dt { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--site-muted, #64748b); }
+.dlv-oversight dd { margin: 2px 0 0; font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dlv-oversight dd img { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; }
+.dlv-steps[style*="--steps: 8"] small { font-size: 10px; }

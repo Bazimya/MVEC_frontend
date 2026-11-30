@@ -25,7 +25,7 @@ export const riderApi = {
   accept: (id) => client.post(`/rider/deliveries/${id}/accept`).then(data),
   decline: (id) => client.post(`/rider/deliveries/${id}/reject`).then(data),
   // Before pickup: give the parcel back to other riders.
-  handBack: (id) => client.post(`/rider/deliveries/${id}/release`).then(data),
+  handBack: (id, reason) => client.post(`/rider/deliveries/${id}/release`, { reason }).then(data),
   step: (id, status) => client.patch(`/rider/deliveries/${id}/status`, { status }).then(data),
   confirm: (id, code) => client.post(`/rider/deliveries/${id}/confirm`, { code }).then(data),
   wallet: () => client.get("/rider/wallet").then(data),
@@ -40,4 +40,6 @@ export const ridersAdminApi = {
   // Parcels on the way now, and handing one back before pickup.
   deliveries: () => client.get("/admin/deliveries").then(data),
   release: (id, note) => client.post(`/admin/deliveries/${id}/release`, { note }).then(data),
+  // The only way an admin moves a delivery: { action, reason (10+ characters), deliveryId?, toRider? }. Audited.
+  intervene: (orderId, body) => client.post(`/admin/orders/${orderId}/intervene`, body).then(data),
 };

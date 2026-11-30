@@ -6,11 +6,12 @@ import { ordersApi } from '../API/orders';
 import { payoutsApi } from '../API/payouts';
 import { extractErrorMessage } from '../API/client';
 import { useAuth } from '../context/AuthContext';
-import { money, dateDMY, personName, titleCase, parsePercent, sellerNextStatuses, canRecordCash, stepLabelFor, confirmStep, orderFlowFor, flowIndexOf, flowStepLabel, StatusPill, FormModal } from './seller/shared';
+import { money, dateDMY, personName, titleCase, parsePercent, sellerNextStatuses, canRecordCash, stepLabelFor, confirmStep, StatusPill, FormModal } from './seller/shared';
 import ProductImage from '../components/ProductImage';
 import LiveTracking from '../components/LiveTracking';
-import OrderTracker from '../components/OrderTracker';
-import { STAGE_ICON } from '../utils/tracker';
+import StageTimeline from '../components/StageTimeline';
+import SellerDeliveryPanel, { VehicleSelect } from '../components/SellerDeliveryPanel';
+import AdminOrderOversight from '../components/AdminOrderOversight';
 
 const idOf = v => String(v?._id || v?.id || v || '');
 
@@ -25,6 +26,7 @@ export default function SellerOrderDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [updating, setUpdating] = useState(false);
+  const [vehicle, setVehicle] = useState('BICYCLE');
 
   const load = useCallback(() => ordersApi.getById(id)
     .then(res => setOrder(res.order))
@@ -42,7 +44,7 @@ export default function SellerOrderDetail() {
     setUpdating(true);
     setError('');
     setDone('');
-    try { const res = await ordersApi.updateVendorOrderStatus({ orderId: order._id, ...body }); setDone(res.message || 'Order updated.'); await load(); }
+    try { const res = await ordersApi.updateVendorOrderStatus({ orderId: order._id, ...body, ...(ridersCarryIt && body.status === 'ACCEPTED' ? { minVehicle: vehicle } : {}) }); setDone(res.message || 'Order updated.'); await load(); }
     catch (err) { setError(extractErrorMessage(err)); }
     finally { setUpdating(false); }
   };
@@ -65,9 +67,8 @@ export default function SellerOrderDetail() {
   const parcels = isAdmin ? order.shippingBreakdown || [] : (order.shippingBreakdown || []).filter(p => idOf(p.vendor) === idOf(user));
   const delivery = parcels.reduce((s, p) => s + Number(p.fee || 0), 0);
   const address = order.shippingAddress || {};
-  const flow = orderFlowFor(order);
-  const flowIndex = flowIndexOf(order);
-  const offFlow = flowIndex === -1;
+  const offFlow = ['CANCELLED', 'REFUNDED', 'RETURNED', 'FAILED'].includes(order.orderStatus);
+  const ridersCarryIt = parcels.some(p => p.method === 'RIDER');
   const allNext = isAdmin ? [] : sellerNextStatuses(order);
   const next = allNext.filter(s => s !== 'CANCELLED');
 
@@ -117,36 +118,29 @@ export default function SellerOrderDetail() {
           {order.sellerNote && <><h3 className="subhead">Note</h3><p className="tiny">{order.sellerNote}</p></>}
           {!isAdmin && <>
             <h3 className="subhead">Next step</h3>
+            {ridersCarryIt && next.includes('ACCEPTED') && <VehicleSelect value={vehicle} onChange={setVehicle} disabled={updating} />}
             {(next.length || canRecordCash(order) || allNext.includes('CANCELLED'))
               ? <div className="seller-next-actions">
                   {next.map(s => <button type="button" key={s} className="gradient-btn seller-next-primary" disabled={updating} onClick={() => confirmStep(order, s) && updateStatus({ status: s })}>
-                    <Icon name={s === 'SHIPPED' || s === 'READY_FOR_SHIPMENT' ? 'box' : 'check'} size={17} />
+                    <Icon name={['SHIPPED', 'READY_FOR_SHIPMENT', 'PACKAGED', 'PREPARED'].includes(s) ? 'box' : 'check'} size={17} />
                     {updating ? 'Updating…' : stepLabelFor(order, s) || titleCase(s)}
                     <Icon name="arrow" size={16} />
                   </button>)}
                   {canRecordCash(order) && <button type="button" className="outline-btn" disabled={updating} onClick={() => updateStatus({ paymentStatus: 'PAID' })}>Cash received</button>}
                   {allNext.includes('CANCELLED') && <button type="button" className="seller-next-cancel" disabled={updating} onClick={() => setCancelling(true)}>Cancel order</button>}
                 </div>
-              : <p className="tiny">{['SHIPPED', 'OUT_FOR_DELIVERY'].includes(order.orderStatus) ? 'Delivery is confirmed when the courier verifies the buyer’s delivery code. Your funds are released then.' : 'No further action needed.'}</p>}
+              : <p className="tiny">{['SHIPPED', 'OUT_FOR_DELIVERY'].includes(order.orderStatus) ? 'Delivery is confirmed when the delivery person enters the buyer’s delivery code. Your funds are released then.' : 'No further action needed.'}</p>}
             {order.cancellationReason && order.orderStatus === 'CANCELLED' && <p className="tiny">Cancelled: {order.cancellationReason}</p>}
           </>}
         </section>
       </div>
+      {!isAdmin && <SellerDeliveryPanel order={order} onChanged={load} onMessage={setDone} />}
       <section className="data-card">
         <div className="data-card-head"><div><h3>Order progress</h3><span>From placement to delivery</span></div></div>
         {offFlow && <p className="tiny">This order is <b>{titleCase(order.orderStatus).toLowerCase()}</b>.</p>}
-        <OrderTracker
-          label="Order progress"
-          current={flowIndex}
-          finished={!offFlow && flowIndex === flow.length - 1}
-          steps={flow.map((s) => ({
-            key: s,
-            label: flowStepLabel(order, s),
-            icon: STAGE_ICON[s],
-            at: { PENDING: order.createdAt, CONFIRMED: order.paidAt, SHIPPED: order.shippedAt, DELIVERED: order.deliveredAt }[s] || null,
-          }))}
-        />
+        <StageTimeline timeline={order.timeline} />
       </section>
+      {isAdmin && <AdminOrderOversight order={order} onChanged={load} />}
       {cancelling && <FormModal title={`Cancel ${order.orderNumber}?`}
         subtitle={order.paymentStatus === 'PAID' && !order.paidOffline ? 'The buyer paid through Ikiguzi: they get a full refund, and your items go back into stock.' : 'Your items go back into stock.'}
         fields={[

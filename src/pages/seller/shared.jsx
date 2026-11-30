@@ -39,6 +39,7 @@ export const flowStepLabel = (order, status) => {
   if (order?.shippingMethod === 'PICKUP' && status === 'DELIVERED') return 'Collected';
   return titleCase(status);
 };
+// The server sends `nextSteps` with each order and is the authority; this only covers older responses.
 const SELLER_NEXT = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
   CONFIRMED: ['PROCESSING', 'CANCELLED'],
@@ -51,6 +52,7 @@ export const sellerCollectsPayment = (o) => o?.source === 'MANUAL' && (o.paidOff
 // Accepts an order (preferred) or a bare status string.
 export const sellerNextStatuses = (orderOrStatus) => {
   const order = typeof orderOrStatus === 'string' ? { orderStatus: orderOrStatus } : orderOrStatus || {};
+  if (Array.isArray(order.nextSteps)) return order.nextSteps;
   // A pickup order is never shipped: once ready, the buyer collects it and
   // the seller enters the buyer's delivery code.
   const flow = order.shippingMethod === 'PICKUP' ? { ...SELLER_NEXT, READY_FOR_SHIPMENT: ['CANCELLED'] } : SELLER_NEXT;
@@ -64,7 +66,7 @@ export const sellerNextStatuses = (orderOrStatus) => {
 // Cash-on-delivery manual orders: the seller records the cash they received.
 export const canRecordCash = (o) => o?.source === 'MANUAL' && o.paymentMethod === 'CASH_ON_DELIVERY' && o.paymentStatus !== 'PAID' && !['CANCELLED', 'REFUNDED'].includes(o.orderStatus);
 export const STEP_LABEL = {
-  CONFIRMED: 'Accept order', PROCESSING: 'Start preparing', READY_FOR_SHIPMENT: 'Ready to ship', SHIPPED: 'Mark shipped',
+  CONFIRMED: 'Accept order', ACCEPTED: 'Accept order', PROCESSING: 'Start preparing', PREPARED: 'Mark prepared', PACKAGED: 'Mark packaged', READY_FOR_SHIPMENT: 'Ready for delivery', SHIPPED: 'Mark shipped',
   OUT_FOR_DELIVERY: 'Out for delivery', DELIVERED: 'Mark delivered', CANCELLED: 'Cancel order',
 };
 // Button label for a step, worded for pickup orders where that differs.
@@ -73,7 +75,10 @@ export const stepLabelFor = (order, status) =>
 // A step can't be taken back, so the seller confirms it first (a mis-tap on
 // "Out for delivery" would tell the buyer it is on its way).
 const STEP_WARNING = {
+  ACCEPTED: 'Accept this order? Delivery people can claim it straight away.',
   PROCESSING: 'Start preparing this order?',
+  PREPARED: 'Mark the products prepared?',
+  PACKAGED: 'Mark the products packaged?',
   READY_FOR_SHIPMENT: 'Mark this order ready? A rider (or the buyer, for pickup) is told to come for it.',
   SHIPPED: 'Mark this order shipped? The buyer is told it has left your store.',
   OUT_FOR_DELIVERY: 'Mark this order out for delivery? The buyer is told it is on its way now.',

@@ -222,7 +222,7 @@ function GenericAdminTable({ title, subtitle, type }) {
 // password from the welcome email ("Forgot password"), so no admin knows it.
 function TeamAccountForm({ kind, onClose, onDone }) {
   const admin = kind === "admin";
-  const [form, setForm] = useState({ fullName: "", email: "", phone: "", currentPassword: "" });
+  const [form, setForm] = useState({ fullName: "", email: "", phone: "", vehicleType: "BICYCLE", currentPassword: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -230,7 +230,7 @@ function TeamAccountForm({ kind, onClose, onDone }) {
     e.preventDefault();
     setBusy(true); setError("");
     try {
-      const res = admin ? await adminApi.addAdmin(form) : await adminApi.addCourier({ fullName: form.fullName, email: form.email, phone: form.phone });
+      const res = admin ? await adminApi.addAdmin(form) : await adminApi.addCourier({ fullName: form.fullName, email: form.email, phone: form.phone, vehicleType: form.vehicleType });
       onDone(res.message);
     } catch (err) { setError(extractErrorMessage(err)); setBusy(false); }
   }
@@ -244,6 +244,7 @@ function TeamAccountForm({ kind, onClose, onDone }) {
       <label className="field"><span>Full name</span><input value={form.fullName} onChange={set("fullName")} autoFocus /></label>
       <label className="field"><span>Email</span><input type="email" value={form.email} onChange={set("email")} placeholder="name@example.com" /></label>
       <label className="field"><span>Phone number</span><input type="tel" value={form.phone} onChange={set("phone")} placeholder="0788 123 456" /></label>
+      {!admin && <label className="field"><span>Vehicle</span><select value={form.vehicleType} onChange={set("vehicleType")}><option value="BICYCLE">Bicycle</option><option value="MOTORCYCLE">Motorcycle</option><option value="CAR">Car</option></select></label>}
       {admin && <label className="field"><span>Your password (to confirm)</span><input type="password" autoComplete="current-password" value={form.currentPassword} onChange={set("currentPassword")} /></label>}
       {error && <div className="form-alert error" role="alert">{error}</div>}
       <div className="modal-actions">

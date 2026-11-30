@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import Icon from "./Icon";
 import Pagination from "./Pagination";
@@ -8,7 +8,9 @@ import { wholesaleApi } from "../API/wholesale";
 import { extractErrorMessage } from "../API/client";
 import { useAuth } from "../context/AuthContext";
 import { money } from "../utils/format";
-import { confirmStep } from "../pages/seller/shared";
+import { confirmStep, stepLabelFor } from "../pages/seller/shared";
+import ProductImage from "./ProductImage";
+import { getSocket } from "../services/socket";
 
 const dateDMY = (d) => (d ? new Date(d).toLocaleDateString("en-GB") : "—");
 const titleCase = (s) => String(s || "").toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -25,12 +27,7 @@ const PICKUP_ALIAS = { PENDING: -1, COMPLETED: 3 };
 const PICKUP_LABEL = { READY_FOR_SHIPMENT: "Ready for pickup", DELIVERED: "Collected" };
 const WHOLESALE_STEPS = ["PENDING_PAYMENT", "ESCROW_HELD", "SHIPPED", "DELIVERED", "CONFIRMED_RELEASED"];
 const STEP_LABEL = { CONFIRMED: "Paid", PROCESSING: "Preparing", READY_FOR_SHIPMENT: "Packed", OUT_FOR_DELIVERY: "On the way", PENDING_PAYMENT: "Unpaid", ESCROW_HELD: "Paid", CONFIRMED_RELEASED: "Settled" };
-const NEXT_ACTION = {
-  CONFIRMED: ["PROCESSING", "Start preparing"],
-  PROCESSING: ["READY_FOR_SHIPMENT", "Mark packed"],
-  READY_FOR_SHIPMENT: ["SHIPPED", "Mark shipped"],
-  SHIPPED: ["OUT_FOR_DELIVERY", "Out for delivery"],
-};
+const TIMELINE_SHORT = { PAID: "Paid", ACCEPTED: "Accepted", PREPARING: "Preparing", PACKAGED: "Packaged", READY: "Ready", COLLECTED: "Collected", ON_THE_WAY: "On the way", DELIVERED: "Delivered" };
 const CLOSED = ["CANCELLED", "RETURNED", "REFUNDED", "FAILED", "DISPUTED"];
 const DONE = ["DELIVERED", "COMPLETED", "CONFIRMED_RELEASED"];
 
@@ -60,16 +57,31 @@ function normalizeRetail(o, role, userId) {
   const pickup = o.shippingMethod === "PICKUP";
   // Why an admin should look at this order now (empty when all is well).
   const daysSince = (d) => (d ? (Date.now() - new Date(d).getTime()) / 86400000 : 0);
+  const deliveries = o.deliveries || [];
+  const minutesSince = (d) => (d ? (Date.now() - new Date(d).getTime()) / 60000 : 0);
   const attention = !active ? "" :
+    deliveries.some((d) => d.settlementStatus === "FAILED") ? "Delivered, but the payment settlement failed (it is retried automatically)" :
+    deliveries.some((d) => d.pickupCodeLocked) ? "Pickup code locked after wrong tries: Ikiguzi must confirm the collection" :
+    o.acceptedAt && deliveries.length > 0 && deliveries.every((d) => d.status === "READY_FOR_PICKUP") && minutesSince(o.acceptedAt) > 30 ? `No delivery person has claimed it for ${Math.floor(minutesSince(o.acceptedAt))} minutes` :
     ["SHIPPED", "OUT_FOR_DELIVERY"].includes(o.orderStatus) && daysSince(o.shippedAt || o.updatedAt) > 2 ? `On the way for ${Math.floor(daysSince(o.shippedAt || o.updatedAt))} days without the buyer's code` :
     !pickup && ["CONFIRMED", "PROCESSING", "READY_FOR_SHIPMENT"].includes(o.orderStatus) && daysSince(o.paidAt || o.createdAt) > 3 ? `Paid ${Math.floor(daysSince(o.paidAt || o.createdAt))} days ago and not shipped` :
     pickup && o.orderStatus === "READY_FOR_SHIPMENT" && daysSince(o.updatedAt) > 7 ? `Ready for pickup for ${Math.floor(daysSince(o.updatedAt))} days, not collected` : "";
   const steps = pickup ? PICKUP_STEPS : RETAIL_STEPS;
-  const next = pickup && o.orderStatus === "READY_FOR_SHIPMENT" ? null : o.orderStatus === "PROCESSING" && pickup ? ["READY_FOR_SHIPMENT", "Mark ready for pickup"] : NEXT_ACTION[o.orderStatus];
+  // The server says which step comes next for the seller; an admin is shown none (they observe).
+  const sellerNext = (o.nextSteps || []).find((st) => st !== "CANCELLED" && st !== "DELIVERED");
+  const next = role === "vendor" && sellerNext ? [sellerNext, stepLabelFor(o, sellerNext)] : null;
+  const riderCarries = (o.shippingBreakdown || []).some((p) => p.method === "RIDER");
+  const rider = deliveries.find((d) => d.rider)?.rider;
   return {
     raw: o,
     pickup,
     attention,
+    deliveries,
+    riderCarries,
+    riderName: rider?.name || "",
+    vehicle: deliveries[0]?.minVehicleLabel || "",
+    image: first?.image || "",
+    deliveryStatus: deliveries.length ? deliveries.map((d) => titleCase(d.stage || d.status)).join(", ") : pickup ? "Buyer collects" : (o.shippingBreakdown || [])[0]?.method === "RIDER" ? "Waiting for the seller to accept" : "Seller delivers",
     id: idOf(o),
     number: o.orderNumber,
     title: first ? `${first.quantity} × ${first.name}${items.length > 1 ? ` +${items.length - 1} more` : ""}` : "Order",
@@ -92,8 +104,9 @@ function normalizeRetail(o, role, userId) {
     relevant: payable || closed || done,
     held: o.paymentStatus === "PAID" && !o.paidOffline && active,
     link: role === "vendor" ? `/vendor/orders/${idOf(o)}` : role === "admin" ? `/admin/orders/${idOf(o)}` : null,
-    next: active && !handedOver && (role === "vendor" || role === "admin") ? next : null,
-    canConfirm: active && !handedOver && ["vendor", "admin"].includes(role),
+    next: active && !handedOver && role === "vendor" ? next : null,
+    // Only the seller types the buyer's code, and only for parcels it carries itself (a delivery person types it for theirs).
+    canConfirm: active && !handedOver && role === "vendor" && !riderCarries,
   };
 }
 
@@ -126,7 +139,7 @@ function normalizeWholesale(o) {
 const COPY = {
   vendor: ["Delivery & settlement", "Move each paid order to the buyer, then confirm with the buyer's 6-digit code to release your money."],
   supplier: ["Delivery & settlement", "Ship paid wholesale orders. Funds are released when the vendor confirms receipt."],
-  admin: ["Deliveries", "Orders that need action first: stuck on the way, paid but not shipped, or waiting for pickup. Parcels of stores using Ikiguzi riders are offered to riders automatically."],
+  admin: ["Orders & deliveries", "Watch every order from payment to delivery. Sellers prepare and hand over, delivery people collect and deliver, and codes confirm each step. Open an order to see its full history; Ikiguzi steps in only for exceptions, with a recorded reason."],
 };
 
 export default function DeliveryTracking({ role = "vendor", initialTab = "active" }) {
@@ -137,8 +150,10 @@ export default function DeliveryTracking({ role = "vendor", initialTab = "active
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
-  // Admins start on the orders that need action; sellers see their own list.
-  const [tab, setTab] = useState(role === "admin" ? "attention" : initialTab);
+  // Admins open on "Needs attention" when something does, else on "All". That is chosen once,
+  // when the page first loads; live updates only change the counts, never the tab they're on.
+  const [tab, setTab] = useState(role === "admin" ? "all" : initialTab);
+  const tabChosen = useRef(role !== "admin");
   const [page, setPage] = useState(1);
   const [codes, setCodes] = useState({});
   const [busyId, setBusyId] = useState("");
@@ -152,12 +167,28 @@ export default function DeliveryTracking({ role = "vendor", initialTab = "active
     return request
       .then((res) => {
         const list = res.orders || res.data || [];
-        setOrders(list.map((o) => (wholesale ? normalizeWholesale(o) : normalizeRetail(o, role, user?.id))));
+        const rows = list.map((o) => (wholesale ? normalizeWholesale(o) : normalizeRetail(o, role, user?.id)));
+        setOrders(rows);
+        if (!tabChosen.current) {
+          tabChosen.current = true;
+          setTab(rows.some((o) => o.relevant && o.attention) ? "attention" : "all");
+        }
         setError("");
       })
       .catch((err) => setError(extractErrorMessage(err, "We could not load your deliveries. Refresh the page to try again.")))
       .finally(() => setLoading(false));
   };
+  // Live: new orders and every delivery step arrive as notifications; a slow poll covers a dropped socket.
+  // Reloading keeps whatever tab, search and page the person is on.
+  useEffect(() => {
+    if (wholesale) return undefined;
+    const again = () => { load(); };
+    const socket = getSocket();
+    socket?.on("notification", again);
+    const timer = setInterval(again, 30000);
+    return () => { socket?.off("notification", again); clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role, user?.id, wholesale]);
   useEffect(() => {
     load();
     if (role === "vendor") payoutsApi.getBalance().then((res) => setBalance(res.balance || null)).catch(() => {});
@@ -277,7 +308,15 @@ export default function DeliveryTracking({ role = "vendor", initialTab = "active
           {o.attention && <div className="form-alert error dlv-attention">{o.attention}</div>}
           {o.closed
             ? <p className="tiny dlv-closed-note">This order is {titleCase(o.raw.paymentStatus === "DISPUTED" ? "DISPUTED" : o.status).toLowerCase()} and will not be delivered{o.raw.paymentStatus === "DISPUTED" ? " until Ikiguzi resolves the dispute" : ""}.</p>
-            : <ol className="dlv-steps" style={{ "--steps": o.steps.length }}>
+            : o.raw.timeline?.length
+              // Every retail order shows the same eight stages; only their state differs.
+              ? <ol className="dlv-steps" style={{ "--steps": 8 }}>
+                  {o.raw.timeline.map((t, i) => <li key={t.key} className={t.state === "completed" ? "done" : t.state === "current" ? "now" : ""} title={t.at ? new Date(t.at).toLocaleString("en-GB") : undefined}>
+                    <i>{t.state === "completed" ? <Icon name="check" size={12} /> : i + 1}</i>
+                    <small>{TIMELINE_SHORT[t.key] || t.label}</small>
+                  </li>)}
+                </ol>
+              : <ol className="dlv-steps" style={{ "--steps": o.steps.length }}>
                 {o.steps.map((s, i) => <li key={s} className={i < o.step || (o.done && i === o.step) ? "done" : i === o.step ? "now" : ""}>
                   <i>{i < o.step || (o.done && i === o.step) ? <Icon name="check" size={12} /> : i + 1}</i>
                   <small>{(o.pickup && PICKUP_LABEL[s]) || STEP_LABEL[s] || titleCase(s)}</small>
@@ -287,6 +326,24 @@ export default function DeliveryTracking({ role = "vendor", initialTab = "active
           {!o.closed && (o.eta || (!wholesale && o.method)) && <div className="dlv-meta">
             {!wholesale && <span><Icon name="box" size={14} />{o.method}</span>}
             {o.eta && <span><Icon name="bell" size={14} />Promised: {o.eta}</span>}
+          </div>}
+
+          {role === "admin" && !wholesale && <dl className="dlv-oversight">
+            <div><dt>Product</dt><dd>{o.image && <ProductImage src={o.image} alt="" />}{o.title}</dd></div>
+            <div><dt>Buyer</dt><dd>{o.party}</dd></div>
+            <div><dt>Vendor</dt><dd>{o.sellers || "—"}</dd></div>
+            <div><dt>Delivery person</dt><dd>{o.riderName || (o.deliveries.length ? "Not claimed yet" : "—")}</dd></div>
+            <div><dt>Delivery status</dt><dd>{o.deliveryStatus}</dd></div>
+            <div><dt>Vehicle needed</dt><dd>{o.vehicle || "—"}</dd></div>
+            <div><dt>Payment</dt><dd>{titleCase(o.raw.paymentStatus)}</dd></div>
+            <div><dt>Placed</dt><dd>{o.raw.createdAt ? new Date(o.raw.createdAt).toLocaleString("en-GB") : "—"}</dd></div>
+            {o.raw.paidAt && <div><dt>Paid</dt><dd>{new Date(o.raw.paidAt).toLocaleString("en-GB")}</dd></div>}
+            {o.deliveries.some((d) => d.deliveredAt) && <div><dt>Delivered</dt><dd>{new Date(o.deliveries.find((d) => d.deliveredAt).deliveredAt).toLocaleString("en-GB")}</dd></div>}
+          </dl>}
+          {role === "admin" && o.link && <div className="dlv-otp"><Link className="outline-btn" to={o.link}>Inspect history{o.attention ? " and intervene" : ""}</Link></div>}
+
+          {role === "vendor" && o.riderCarries && o.link && !o.closed && !o.done && <div className="dlv-otp">
+            <Link className="outline-btn" to={o.link}>Open order: delivery person and pickup code</Link>
           </div>}
 
           {o.next && <div className="dlv-otp">

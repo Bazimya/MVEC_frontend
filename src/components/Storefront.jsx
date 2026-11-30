@@ -6,7 +6,7 @@ import ThemeToggle from './ThemeToggle';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { loadCatalog } from '../services/catalogApi';
 import { useLanguage } from '../context/LanguageContext';
-import { notificationsApi } from '../API/notifications';
+import NotificationBell from './NotificationBell';
 import ProductImage from './ProductImage';
 import { money } from '../utils/format';
 import TestModeBanner from './TestModeBanner';
@@ -27,7 +27,6 @@ export default function Storefront({ children }) {
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [catalog, setCatalog] = useState({ categories: [], products: [], vendors: [] });
-  const [unread, setUnread] = useState(0);
   const searchRef = useRef(null);
   const categoryMenu = useNavCategories();
 
@@ -40,16 +39,6 @@ export default function Storefront({ children }) {
     }));
     return () => { mounted = false; };
   }, []);
-
-  // Unread notifications badge (only meaningful when signed in).
-  useEffect(() => {
-    if (!user) { setUnread(0); return undefined; }
-    let alive = true;
-    const load = () => notificationsApi.getAll({ limit: 1 }).then((d) => alive && setUnread(d.unreadCount || 0)).catch(() => {});
-    load();
-    const timer = setInterval(load, 60000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [user]);
 
   // Suggestions close on an outside click; everything closes on Escape.
   useEffect(() => {
@@ -114,7 +103,7 @@ export default function Storefront({ children }) {
           <button type="button" className="site-icon site-search-btn" onClick={() => setSearchOpen((v) => !v)} aria-expanded={searchOpen} aria-label={t('search')}><Icon name="search" /></button>
           <ThemeToggle />
           <Link className="site-icon site-hide-sm" to="/wishlist" aria-label={`Wishlist, ${wishlistCount} items`}><Icon name="heart" />{wishlistCount > 0 && <em>{wishlistCount}</em>}</Link>
-          {user && <Link className="site-icon site-hide-sm" to={notificationPath} aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}><Icon name="bell" />{unread > 0 && <em>{unread > 9 ? '9+' : unread}</em>}</Link>}
+          {user && <NotificationBell to={notificationPath} className="site-icon" badgeClass="" badgeTag="em" hideOnSmall />}
           {user
             ? <Link className="site-icon site-hide-sm" to={accountPath} aria-label="My account"><Icon name="user" /></Link>
             : <Link className="site-signin" to="/login" state={{ from: `${location.pathname}${location.search}` }}>{t('signIn')}</Link>}
