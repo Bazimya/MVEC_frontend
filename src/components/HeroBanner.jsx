@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import ProductImage from './ProductImage';
 import { money } from '../utils/format';
-import { buyNowLink } from '../utils/shopping';
 import { resolveImageUrl } from '../utils/imageUrl';
 import { adBookingsApi } from '../API/adBookings';
 
@@ -12,51 +11,21 @@ const isBooking = (key) => /^ADB-/.test(String(key || ''));
 /** How long each product position stays in view before the carousel advances. */
 export const SLIDE_SECONDS = 3;
 
-/**
- * One advertisement as the banner shows it: the product's picture, the seller's
- * big title, a short description (cut off with "…" when it is long), the price,
- * and two buttons that open this exact product. With `preview` the buttons do
- * nothing, so a seller can see their ad before paying.
- */
-export function HeroSlide({ slide, preview = false, advertiseLink, eager = false, onOpen }) {
-  const { product } = slide;
-  const Buy = preview ? 'span' : Link;
-  const Details = preview ? 'span' : Link;
-  const onSale = Number(product.oldPrice) > Number(product.price);
-  return (
-    <div className="hb-slide">
-      <div className="hb-copy">
-        <span className="hb-tag">Sponsored</span>
-        <h2 className="hb-title" title={slide.title}>{slide.title}</h2>
-        {slide.description && <p className="hb-desc">{slide.description}</p>}
-        {Number(product.price) > 0 && <p className="hb-price">{money(product.price)}{onSale && <del>{money(product.oldPrice)}</del>}</p>}
-        <div className="hb-actions">
-          <Buy className="hb-btn primary" {...(preview ? { 'aria-disabled': true } : { to: buyNowLink(product), onClick: onOpen })}>Buy now</Buy>
-          <Details className="hb-btn" {...(preview ? { 'aria-disabled': true } : { to: `/product/${product.id}`, onClick: onOpen })}>Description</Details>
-        </div>
-      </div>
-      <div className="hb-media">
-        <ProductImage src={product.image} alt={product.name} loading={eager ? 'eager' : 'lazy'} decoding="async" />
-        {advertiseLink && <Link to={advertiseLink} className="hb-advertise">Advertise here</Link>}
-      </div>
-    </div>
-  );
-}
-
-function ProductBanner({ slide, eager = false, onOpen, tabIndex = 0, preview = false }) {
+function ProductBanner({ slide, eager = false, onOpen, tabIndex = 0, preview = false, featured = false }) {
   const { product } = slide;
   const name = String(slide.title || product.name || '').replace(/\s+/g, ' ').trim();
   const description = String(slide.description || product.category || '')
     .replace(/\s+/g, ' ')
     .trim();
-  const shortDescription = description.length > 90 ? `${description.slice(0, 87).trimEnd()}…` : description;
+  const limit = featured ? 200 : 90;
+  const shortDescription = description.length > limit ? `${description.slice(0, limit - 3).trimEnd()}…` : description;
   const onSale = Number(product.oldPrice) > Number(product.price);
   const Card = preview ? 'span' : Link; // a preview does nothing when pressed
 
   return (
     <Card
       {...(preview ? {} : { to: `/product/${product.id}`, onClick: onOpen, tabIndex, 'aria-label': `View ${name}${shortDescription ? `, ${shortDescription}` : ''}` })}
-      className="hb-product"
+      className={`hb-product${featured ? ' is-featured' : ''}`}
     >
       <span className="hb-product-media">
         <ProductImage src={product.image} alt={product.name} loading={eager ? 'eager' : 'lazy'} decoding="async" />
@@ -66,6 +35,7 @@ function ProductBanner({ slide, eager = false, onOpen, tabIndex = 0, preview = f
         <b title={name}>{name}</b>
         {shortDescription && <small>{shortDescription}</small>}
         {Number(product.price) > 0 && <span className="hb-product-price">{money(product.price)}{onSale && <del>{money(product.oldPrice)}</del>}</span>}
+        {featured && <span className="hb-product-cta">View product</span>}
       </span>
     </Card>
   );
@@ -74,6 +44,24 @@ function ProductBanner({ slide, eager = false, onOpen, tabIndex = 0, preview = f
 /** One ad exactly as the home page showcase draws it, for a seller to check before paying. */
 export function AdCardPreview({ slide }) {
   return <div className="hb-card-preview"><ProductBanner slide={slide} preview /></div>;
+}
+
+/** What the home page shows while no ad is running: Ikiguzi's own welcome banner. */
+function DefaultBanner() {
+  return (
+    <div className="hb-default">
+      <div className="hb-default-copy">
+        <span className="hb-default-tag">Ikiguzi marketplace</span>
+        <h2>Find something you&apos;ll love</h2>
+        <p>Shop products from trusted sellers across Rwanda, pay with mobile money and get them delivered to you.</p>
+        <div className="hb-default-actions">
+          <Link to="/shop" className="hb-btn primary">Shop now</Link>
+          <Link to="/deals" className="hb-btn">Today&apos;s deals</Link>
+        </div>
+      </div>
+      <div className="hb-default-art" aria-hidden="true"><i /><i /><i /></div>
+    </div>
+  );
 }
 
 const Chevron = ({ dir }) => (
@@ -229,25 +217,15 @@ export default function HeroBanner({ slides, loading = false, advertiseLink = '/
       onBlur={onBlur}
     >
       <h1 className="hb-sr">Shop popular products on Ikiguzi</h1>
-      <div className="hb-bar">
-        <span className="hb-bar-title"><i aria-hidden="true" />Sponsored products</span>
-        {advertiseLink && <Link to={advertiseLink} className="hb-advertise-btn">Advertise here</Link>}
-      </div>
+      {advertiseLink && (
+        <div className="hb-bar">
+          <Link to={advertiseLink} className="hb-advertise-btn">Advertise here</Link>
+        </div>
+      )}
 
       {loading && <div className="hb-skeleton" aria-hidden="true">{Array.from({ length: 3 }, (_, i) => <span key={i} />)}</div>}
 
-      {!loading && !count && (
-        <div className="hb-empty">
-          <div>
-            <h2>Your product could be right here</h2>
-            <p>Sellers promote their products in this space on the Ikiguzi home page. Meanwhile, explore everything on sale.</p>
-          </div>
-          <div className="hb-empty-actions">
-            {advertiseLink && <Link to={advertiseLink} className="hb-btn primary">Advertise here</Link>}
-            <Link to="/shop" className="hb-btn">Browse products</Link>
-          </div>
-        </div>
-      )}
+      {!loading && !count && <DefaultBanner />}
 
       {!loading && count > 0 && (
         <div className={`hb-stage${canSlide ? ' has-arrows' : ''}`}>
@@ -258,6 +236,7 @@ export default function HeroBanner({ slides, loading = false, advertiseLink = '/
             <div
               ref={trackRef}
               className={`hb-track${noAnim ? ' is-resetting' : ''}${canSlide ? '' : ' is-static'}`}
+              data-fit={canSlide ? undefined : count}
               style={{ transform: `translate3d(-${offset}px, 0, 0)` }}
               onTransitionEnd={onTransitionEnd}
               aria-live={paused || !canSlide ? 'polite' : 'off'}
@@ -277,6 +256,7 @@ export default function HeroBanner({ slides, loading = false, advertiseLink = '/
                     <ProductBanner
                       slide={slide}
                       eager={position < visibleCount}
+                      featured={!canSlide && count === 1}
                       tabIndex={visible ? 0 : -1}
                       onOpen={isBooking(slide.key) ? () => adBookingsApi.track(slide.key, 'click') : undefined}
                     />
