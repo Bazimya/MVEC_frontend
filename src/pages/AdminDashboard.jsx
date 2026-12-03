@@ -201,7 +201,6 @@ function GenericAdminTable({ title, subtitle, type }) {
           <div><h3>{title}</h3><span>{countLabel(meta.total, "record")}</span></div>
           {type === "users" && <label className="field"><span>Filter by role</span><select value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setPage(1); }}><option value="">All roles</option><option value="buyer">Buyers</option><option value="vendor">Vendors</option><option value="affiliate">Affiliates</option><option value="supplier">Suppliers</option><option value="super_admin">Administrators</option><option value="delivery">Couriers</option><option value="developer">Developers</option></select></label>}
         </div>
-        <span className="muted">Marketplace records from the database</span>
         {loading && <div className="empty-state"><h3>Loading…</h3></div>}
         {!loading && error && <div className="empty-state"><h3>Couldn't load {title.toLowerCase()}</h3><p>{error}</p></div>}
         {!loading && !error && <SmartTable columns={columns} rows={rows} rowKey={(r, i) => r.id || r.email || r.name || i} searchPlaceholder={`Search ${title.toLowerCase()}…`} exportName={`admin-${type}`} actions={item => <>
@@ -222,7 +221,7 @@ function GenericAdminTable({ title, subtitle, type }) {
 // password from the welcome email ("Forgot password"), so no admin knows it.
 function TeamAccountForm({ kind, onClose, onDone }) {
   const admin = kind === "admin";
-  const [form, setForm] = useState({ fullName: "", email: "", phone: "", currentPassword: "" });
+  const [form, setForm] = useState({ fullName: "", email: "", phone: "", vehicleType: "BICYCLE", currentPassword: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -230,7 +229,7 @@ function TeamAccountForm({ kind, onClose, onDone }) {
     e.preventDefault();
     setBusy(true); setError("");
     try {
-      const res = admin ? await adminApi.addAdmin(form) : await adminApi.addCourier({ fullName: form.fullName, email: form.email, phone: form.phone });
+      const res = admin ? await adminApi.addAdmin(form) : await adminApi.addCourier({ fullName: form.fullName, email: form.email, phone: form.phone, vehicleType: form.vehicleType });
       onDone(res.message);
     } catch (err) { setError(extractErrorMessage(err)); setBusy(false); }
   }
@@ -244,6 +243,7 @@ function TeamAccountForm({ kind, onClose, onDone }) {
       <label className="field"><span>Full name</span><input value={form.fullName} onChange={set("fullName")} autoFocus /></label>
       <label className="field"><span>Email</span><input type="email" value={form.email} onChange={set("email")} placeholder="name@example.com" /></label>
       <label className="field"><span>Phone number</span><input type="tel" value={form.phone} onChange={set("phone")} placeholder="0788 123 456" /></label>
+      {!admin && <label className="field"><span>Vehicle</span><select value={form.vehicleType} onChange={set("vehicleType")}><option value="BICYCLE">Bicycle</option><option value="MOTORCYCLE">Motorcycle</option><option value="CAR">Car</option></select></label>}
       {admin && <label className="field"><span>Your password (to confirm)</span><input type="password" autoComplete="current-password" value={form.currentPassword} onChange={set("currentPassword")} /></label>}
       {error && <div className="form-alert error" role="alert">{error}</div>}
       <div className="modal-actions">

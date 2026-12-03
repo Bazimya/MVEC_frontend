@@ -42,7 +42,7 @@ function CategoryList({ menu, active, onPick }) {
   );
 }
 
-const Chevron = ({ open }) => <svg className={'cats-chev' + (open ? ' open' : '')} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>;
+export const Chevron = ({ open }) => <svg className={'cats-chev' + (open ? ' open' : '')} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>;
 
 /**
  * Header "Categories" with a dropdown. A mouse opens it on hover, and a click,

@@ -11,17 +11,21 @@ import { extractErrorMessage } from "../API/client";
 import { money, formatDate } from "../utils/format";
 import { buyerStatus, canCancel, countdown, isAwaitingPayment, paidCancelRemaining } from "../utils/orders";
 import LiveTracking from "../components/LiveTracking";
-import OrderTracker from "../components/OrderTracker";
-import { STAGE_ICON } from "../utils/tracker";
+import StageTimeline from "../components/StageTimeline";
 
 // Who moves the order at each step, so the buyer knows what to expect.
-const STEPS = [
-  { label: "Order placed", by: "You", icon: "PENDING", at: "createdAt", statuses: ["PENDING"], text: "The items are reserved for you for 30 minutes while you pay." },
-  { label: "Payment confirmed", by: "Payment provider · automatic", icon: "CONFIRMED", at: "paidAt", statuses: ["CONFIRMED"], text: "Mobile money, card or K-Pay confirms your payment. Ikiguzi holds the money; the seller is not paid yet." },
-  { label: "Preparing & packing", by: "Seller", icon: "PROCESSING", statuses: ["PROCESSING", "READY_FOR_SHIPMENT"], text: "The seller prepares your items and marks them packed." },
-  { label: "On the way", by: "Seller, then courier", icon: "SHIPPED", at: "shippedAt", statuses: ["SHIPPED", "OUT_FOR_DELIVERY"], text: "The seller hands the parcel over; the courier marks it out for delivery." },
-  { label: "Delivered", by: "You, with your code", icon: "DELIVERED", at: "deliveredAt", statuses: ["DELIVERED", "COMPLETED"], text: "When the items are in your hands, give the courier or seller your 6-digit code. That confirms delivery and releases the payment to the seller." },
-];
+// What happens next, in plain words, for the first stage that hasn't happened yet.
+const NEXT = {
+  PAID: { by: "You", text: "Pay within 30 minutes to keep your items reserved." },
+  ACCEPTED: { by: "Seller", text: "The seller accepts your order and starts getting it ready." },
+  PREPARING: { by: "Seller", text: "The seller prepares your items." },
+  PACKAGED: { by: "Seller", text: "The seller marks your items prepared and packaged." },
+  READY: { by: "Seller", text: "The seller marks the parcel ready; a delivery person collects it." },
+  COLLECTED: { by: "Delivery person and seller", text: "The delivery person shows the seller a pickup code. When the seller enters it, the parcel counts as collected." },
+  ON_THE_WAY: { by: "Delivery person", text: "The delivery person sets off to you." },
+  DELIVERED: { by: "You, with your code", text: "When the items are in your hands, give the delivery person your 6-digit code. That confirms delivery and pays the seller." },
+};
+const stageNotes = (order) => Object.fromEntries((order.timeline || []).filter((t) => t.state === "current").map((t) => [t.key, NEXT[t.key]?.by || "Current step"]));
 const METHOD_LABEL = { MOMO: "MTN MoMo", AIRTEL: "Airtel Money", CARD: "card", SPENN: "SPENN", CASH_ON_DELIVERY: "cash on delivery" };
 const paidWith = (order) => {
   const via = order.paidVia;
@@ -32,7 +36,6 @@ const paidWith = (order) => {
 };
 // K-Pay has no refund API: card and SPENN refunds are sent by Ikiguzi's team.
 const manualRefund = (order) => order.paidVia?.gateway === "KPAY" && ["CARD", "SPENN"].includes(order.paidVia?.method);
-const SUBSTATUS = { READY_FOR_SHIPMENT: "Packed, waiting for pickup", OUT_FOR_DELIVERY: "Out for delivery today", PROCESSING: "Being prepared", SHIPPED: "Handed to the courier" };
 const REASONS = [
   ["Product not received", "ITEM_NOT_RECEIVED"],
   ["Wrong product", "WRONG_ITEM"],
@@ -40,12 +43,6 @@ const REASONS = [
   ["Missing item", "INCOMPLETE_ORDER"],
   ["Other", "OTHER"],
 ];
-
-const stepIndex = (order) => {
-  if (order.paymentStatus === "PENDING" && order.paymentMethod !== "CASH_ON_DELIVERY") return 0;
-  const i = STEPS.findIndex((s) => s.statuses.includes(order.orderStatus));
-  return i < 1 ? 1 : i;
-};
 
 export default function OrderDetails() {
   const { id } = useParams();
@@ -108,7 +105,9 @@ export default function OrderDetails() {
   const cancelled = ["CANCELLED", "REFUNDED"].includes(order.orderStatus);
   const delivered = ["DELIVERED", "COMPLETED"].includes(order.orderStatus);
   const awaitingPayment = isAwaitingPayment(order);
-  const idx = stepIndex(order);
+  const rider = order.deliveries?.find((d) => d.rider)?.rider || null;
+  const currentStage = (order.timeline || []).find((t) => t.state === "current");
+  const step = currentStage ? NEXT[currentStage.key] : null;
   const addr = order.shippingAddress || {};
   const isPickup = order.shippingMethod === "PICKUP";
   const vendors = [...new Set(items.map((it) => it.vendor?.companyName || it.vendor?.Fullname).filter(Boolean))];
@@ -246,7 +245,7 @@ export default function OrderDetails() {
     {order.paymentStatus === "PAID" && order.deliveryOtp && !delivered && !cancelled && (
       <section className="verified-box otp-buyer-box">
         <b>🔐 Your delivery code</b>
-        <p>{isPickup ? "When you collect your order, give this code to the seller only once the items are in your hands." : "Give this code to the seller or courier only when your order is in your hands."} It releases your payment to the seller. It stays here on your order until delivery.</p>
+        <p>{isPickup ? "When you collect your order, give this code to the seller only once the items are in your hands." : "Your package is on its way. Give this code to the delivery person only when the package is in your hands."} It confirms delivery and releases the payment. Nobody can see it but you.</p>
         <strong className="delivery-otp">{order.deliveryOtp}</strong>
       </section>
     )}
@@ -269,20 +268,9 @@ export default function OrderDetails() {
     {!cancelled && (
       <section className="data-card">
         <div className="data-card-head"><div><h3>Progress</h3><span>Who does what at each step. You get a notification every time it moves.</span></div></div>
-        <OrderTracker
-          label="Order progress"
-          current={idx}
-          finished={idx === STEPS.length - 1}
-          steps={STEPS.map((step, i) => ({
-            key: step.label,
-            label: step.label,
-            icon: STAGE_ICON[step.icon],
-            at: step.at ? order[step.at] : null,
-            // Who acts: what is happening now, "Done", or who moves it next.
-            sub: i === idx && idx < STEPS.length - 1 ? (SUBSTATUS[order.orderStatus] || "Current step") : i < idx || idx === STEPS.length - 1 ? (order[step.at] ? "" : "Done") : step.by,
-          }))}
-        />
-        {idx < STEPS.length - 1 && <p className="tiny otrack-note"><b>{STEPS[idx].by}:</b> {STEPS[idx].text}</p>}
+        <StageTimeline timeline={order.timeline} notes={stageNotes(order)} />
+        {rider && <p className="tiny otrack-note"><b>Delivery person:</b> {rider.name}{rider.vehicle ? ` (${rider.vehicle})` : ""}</p>}
+        {step && <p className="tiny otrack-note"><b>{step.by}:</b> {step.text}</p>}
       </section>
     )}
 

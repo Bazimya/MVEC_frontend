@@ -8,7 +8,7 @@ import { PageHead, Loading, StatusPill, useNotice } from '../seller/shared';
 import { useLoader } from '../../lib/useLoader';
 
 const TABS = [['PENDING', 'To review'], ['APPROVED', 'Approved'], ['SUSPENDED', 'Suspended'], ['REJECTED', 'Rejected']];
-const VEHICLE = { MOTORBIKE: 'Motorbike', BICYCLE: 'Bicycle', CAR: 'Car', ON_FOOT: 'On foot' };
+const VEHICLE = { MOTORCYCLE: 'Motorcycle', MOTORBIKE: 'Motorcycle', BICYCLE: 'Bicycle', CAR: 'Car' };
 
 export default function RidersAdmin() {
   const [tab, setTab] = useState('PENDING');

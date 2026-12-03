@@ -56,6 +56,12 @@ export const ordersApi = {
   deliverMyself: (orderId) => client.post(`/orders/vendor/${orderId}/self-deliver`).then((r) => r.data),
   updateVendorOrderStatus: (payload) =>
     client.patch("/orders/vendor/status", payload).then((r) => r.data),
+  // The seller types the pickup code the delivery person shows: that alone confirms collection.
+  verifyPickup: (id, code) => client.post(`/orders/vendor/${id}/verify-pickup`, { code }).then((r) => r.data),
+  // An order the seller was going to deliver: let Ikiguzi delivery workers deliver it instead (seller only).
+  useIkiguziDelivery: (id) => client.post(`/orders/vendor/${id}/ikiguzi-delivery`).then((r) => r.data),
+  // The smallest vehicle the order needs: BICYCLE | MOTORCYCLE | CAR.
+  setVehicle: (id, vehicle) => client.patch(`/orders/vendor/${id}/vehicle`, { vehicle }).then((r) => r.data),
   confirmDelivery: (id, deliveryOtp) => {
     if (!id || id === "undefined") return Promise.reject(new Error("A valid order ID is required."));
     return client.patch(`/orders/${id}/deliver`, { deliveryOtp }).then((r) => r.data);

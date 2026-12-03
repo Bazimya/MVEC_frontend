@@ -10,14 +10,16 @@ const STATE_TEXT = { done: 'Completed', current: 'Current stage', upcoming: 'Upc
  * rest are faint. On a narrow screen the row scrolls sideways (and opens on the
  * current stage) instead of squeezing the stages together.
  *
- * `steps`: [{ key, label, sub?, at?, icon? }]. `current` is the stage the order
+ * `steps`: [{ key, label, sub?, at?, icon? }]. Pass `states` to set each stage's look directly. `current` is the stage the order
  * is in (-1: none), `finished` says that stage is complete as well. Where a stage
  * happened (`at`), its date and time show; stages are never given invented times.
  */
-export default function OrderTracker({ steps, current, finished = false, label = 'Order progress' }) {
+export default function OrderTracker({ steps, current, finished = false, label = 'Order progress', states: given }) {
   const wrap = useRef(null);
-  const states = trackerState(steps.length, current, finished);
-  const focus = Math.max(0, finished ? steps.length - 1 : current);
+  // `states` (one of done | current | upcoming per step) comes straight from the server's timeline.
+  const states = given || trackerState(steps.length, current, finished);
+  const currentAt = states.indexOf('current');
+  const focus = Math.max(0, currentAt !== -1 ? currentAt : states.lastIndexOf('done'));
 
   // Open scrolled to the current stage when the row doesn't fit.
   useEffect(() => {

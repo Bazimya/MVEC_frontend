@@ -13,8 +13,8 @@ import { isRwandanPhone } from "../utils/delivery";
 import { afterSignIn, safeRedirect } from "../utils/redirect";
 
 const ROLES = ["buyer", "vendor", "supplier", "affiliate", "delivery"];
-const VEHICLES = [["MOTORBIKE", "Motorbike"], ["BICYCLE", "Bicycle"], ["CAR", "Car"], ["ON_FOOT", "On foot"]];
-const needsPlate = (vehicle) => ["MOTORBIKE", "CAR"].includes(vehicle);
+const VEHICLES = [["BICYCLE", "Bicycle"], ["MOTORCYCLE", "Motorcycle"], ["CAR", "Car"]];
+const needsPlate = (vehicle) => ["MOTORCYCLE", "CAR"].includes(vehicle);
 
 export default function Signup() {
   const navigate = useNavigate(),
@@ -29,7 +29,7 @@ export default function Signup() {
     companyName: "",
     password: "",
     confirmPassword: "",
-    vehicleType: "MOTORBIKE",
+    vehicleType: "BICYCLE",
     plateNumber: "",
     districts: [],
   });

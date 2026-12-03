@@ -9,18 +9,30 @@ import LiveMap from "../components/LiveMap";
 import { parcelPoints, minutesLeft, kmLeft } from "../utils/liveTracking";
 import AutoPayoutCard from "../components/AutoPayoutCard";
 import DistrictsPicker from "../components/DistrictsPicker";
-import OrderTracker from "../components/OrderTracker";
-import { STAGE_ICON, fromDoneFlags } from "../utils/tracker";
+import StageTimeline from "../components/StageTimeline";
+import { getSocket } from "../services/socket";
 
 const BOARD = ["rider", "board"];
-const STEP_LABEL = { PICKED_UP: "I have the parcel", OUT_FOR_DELIVERY: "Start the delivery" };
+// Collecting is confirmed by the seller entering your pickup code, so the only step you take is setting off.
+const STEP_LABEL = { OUT_FOR_DELIVERY: "I'm on my way to the buyer" };
+// The five states a parcel is told apart by, in the words delivery people see.
+const STAGE_TEXT = {
+  AVAILABLE: ["Available for delivery", "available"],
+  CLAIMED: ["Claimed · being prepared", "claimed"],
+  READY_FOR_PICKUP: ["Ready for pickup", "ready"],
+  COLLECTED: ["Collected", "collected"],
+  ON_THE_WAY: ["On the way", "collected"],
+  DELIVERED: ["Delivered", "collected"],
+};
+const VEHICLE_LABEL = { BICYCLE: "Bicycle", MOTORCYCLE: "Motorcycle", CAR: "Car" };
 
 // Everything on the rider's home, refreshed every 10 seconds (KitchenLink's rhythm).
 async function loadBoard() {
   const { rider } = await riderApi.me();
   if (rider.status !== "APPROVED") return { rider, stats: null, active: null, offers: [] };
   const [stats, { delivery }] = await Promise.all([riderApi.stats(), riderApi.active()]);
-  const offers = rider.isOnline && !delivery ? (await riderApi.available()).deliveries : [];
+  // Every approved delivery person sees the open orders their vehicle can carry, online or not.
+  const offers = !delivery ? (await riderApi.available()).deliveries : [];
   return { rider, stats, active: delivery, offers };
 }
 
@@ -94,11 +106,11 @@ function Home({ board, refresh }) {
   const { rider, stats, active, offers } = board;
   return (
     <>
-      <PageHead eyebrow="DELIVERY" title={`Hello, ${(rider.name || "rider").split(" ")[0]}`} desc="Go online to receive parcels near you. You keep the whole delivery fee." />
+      <PageHead eyebrow="DELIVERY" title={`Hello, ${(rider.name || "rider").split(" ")[0]}`} desc="Claim an order your vehicle can carry. You keep the whole delivery fee." />
       {error && <div className="form-error">{error}</div>}
       {rider.status !== "APPROVED" ? <Approval rider={rider} /> : <>
         <div className="data-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <div><b>{rider.isOnline ? "You're online" : "You're offline"}</b><p className="tiny">{rider.isOnline ? "Your location is shared while you are online." : "Go online to receive delivery offers."}</p></div>
+          <div><b>{rider.isOnline ? "You're online" : "You're offline"}</b><p className="tiny">{rider.isOnline ? "Your location is shared while you are online." : "Go online to share your location so sellers can see you arriving."}</p></div>
           <button type="button" className={rider.isOnline ? "outline-btn" : "gradient-btn"} disabled={!!busy} onClick={() => run("online", () => riderApi.setOnline(!rider.isOnline))}>
             {busy === "online" ? "…" : rider.isOnline ? "Go offline" : "Go online"}
           </button>
@@ -109,19 +121,20 @@ function Home({ board, refresh }) {
         </div>
         {active
           ? <div className="data-card"><div className="data-card-head"><div><h3>Current delivery · {active.orderNumber}</h3><span>{active.statusLabel}</span></div><button type="button" className="gradient-btn" onClick={() => navigate("/delivery/trip")}>Open</button></div></div>
-          : rider.isOnline && <div className="data-card">
-            <div className="data-card-head"><div><h3>Offers near you</h3><span>The first rider to accept gets the parcel.</span></div></div>
-            {!offers.length && <EmptyState title="No parcels right now" text="Stay online: new offers appear here." />}
+          : <div className="data-card">
+            <div className="data-card-head"><div><h3>Available deliveries</h3><span>Orders your {VEHICLE_LABEL[rider.vehicleType]?.toLowerCase() || "vehicle"} can carry. The first delivery person to claim one gets it, so you can head to the seller while they prepare it.</span></div></div>
+            {!offers.length && <EmptyState title="No deliveries right now" text="An order appears here the moment its seller accepts it, if your vehicle can carry it. Only stores that have a pickup pin and Ikiguzi delivery switched on send orders to delivery people; other sellers deliver their own." />}
             {offers.map((o) => (
-              <div key={o.id} className="list-row rider-offer-row">
+              <div key={o.id} className="list-row rider-offer-row rider-job available">
                 <div>
-                  <b><a href={`/delivery/offers/${o.id}`} onClick={(e) => { e.preventDefault(); navigate(`/delivery/offers/${o.id}`); }}>{o.pickup.name}</a></b> · <b>{money(o.fee)}</b>{o.waitingForSeller && <span className="rider-tag">Seller still preparing it</span>}
-                  <p className="tiny">{[o.distanceToPickupKm != null && `${o.distanceToPickupKm} km from you`, `${o.distanceKm} km trip`, o.dropoff.address && `to ${o.dropoff.address}`].filter(Boolean).join(" · ")}</p>
-                  <p className="tiny">{o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}</p>
+                  <b><a href={`/delivery/offers/${o.id}`} onClick={(e) => { e.preventDefault(); navigate(`/delivery/offers/${o.id}`); }}>Order {o.orderNumber}</a></b> · <b>{money(o.fee)}</b>
+                  <span className="rider-tag">{o.waitingForSeller ? "Seller preparing it" : "Ready for pickup"}</span>
+                  <p className="tiny">Pick up at <b>{o.pickup.name}</b>{o.pickup.address ? `, ${o.pickup.address}` : ""}</p>
+                  <p className="tiny">{[o.distanceToPickupKm != null && `${o.distanceToPickupKm} km from you`, `${o.distanceKm} km trip`, o.dropoff.address && `to ${o.dropoff.address}`, `needs at least a ${(o.minVehicleLabel || "bicycle").toLowerCase()}`].filter(Boolean).join(" · ")}</p>
                 </div>
                 <div>
                   <button type="button" className="outline-btn" disabled={!!busy} onClick={() => run(`no-${o.id}`, () => riderApi.decline(o.id))}>Decline</button>
-                  <button type="button" className="gradient-btn" disabled={!!busy} onClick={() => run(`yes-${o.id}`, async () => { await riderApi.accept(o.id); navigate("/delivery/trip"); })}>Accept</button>
+                  <button type="button" className="gradient-btn" disabled={!!busy} onClick={() => run(`yes-${o.id}`, async () => { await riderApi.accept(o.id); navigate("/delivery/trip"); })}>Claim</button>
                 </div>
               </div>
             ))}
@@ -154,7 +167,7 @@ function Offer({ id, board, refresh }) {
       </>
     );
   }
-  const { delivery: o, mine, canTake, online } = data;
+  const { delivery: o, mine, canTake } = data;
   if (mine) {
     return (
       <>
@@ -171,44 +184,38 @@ function Offer({ id, board, refresh }) {
       {failed && <div className="form-error">{failed}</div>}
       <div className="data-card offer-card">
         <dl className="offer-facts">
+          <div><dt>Order</dt><dd>{o.orderNumber}</dd></div>
           <div><dt>Pick up at</dt><dd>{o.pickup.name}{o.pickup.address && <small>{o.pickup.address}</small>}</dd></div>
           <div><dt>Deliver to</dt><dd>{o.dropoff.address || "Shown once you accept"}</dd></div>
           <div><dt>Distance</dt><dd>{[o.distanceToPickupKm != null && `${o.distanceToPickupKm} km to the store`, `${o.distanceKm} km trip`].filter(Boolean).join(" · ")}</dd></div>
           <div><dt>You earn</dt><dd><b>{money(o.fee)}</b></dd></div>
-          {o.items.length > 0 && <div><dt>Parcel</dt><dd>{o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}</dd></div>}
+          <div><dt>Vehicle needed</dt><dd>At least a {(o.minVehicleLabel || "bicycle").toLowerCase()}</dd></div>
+          <div><dt>Status</dt><dd>{o.waitingForSeller ? "The seller is still preparing it" : "Ready for pickup"}</dd></div>
         </dl>
-        {o.waitingForSeller && <p className="tiny"><span className="rider-tag">Seller still preparing it</span> You can head over now; you'll get a message when it's ready.</p>}
+        {o.waitingForSeller && <p className="tiny"><span className="rider-tag">Seller still preparing it</span> You can head over now. The card turns green and you get your pickup code when it's ready.</p>}
         <a className="text-btn" href={maps} target="_blank" rel="noreferrer">Open the store in maps</a>
         <div className="offer-actions">
           {busyElsewhere
             ? <p className="tiny">Finish your current delivery before taking another.</p>
-            : !online
-              ? <button type="button" className="gradient-btn" disabled={!!busy} onClick={() => run("online", () => riderApi.setOnline(true))}>{busy === "online" ? "Going online…" : "Go online to take it"}</button>
-              : <>
-                <button type="button" className="outline-btn" disabled={!!busy} onClick={() => run("no", async () => { await riderApi.decline(o.id); navigate("/delivery"); })}>Decline</button>
-                <button type="button" className="gradient-btn" disabled={!!busy || !canTake} onClick={() => run("yes", async () => { await riderApi.accept(o.id); navigate("/delivery/trip"); })}>{busy === "yes" ? "Accepting…" : "Accept"}</button>
-              </>}
+            : <>
+              <button type="button" className="outline-btn" disabled={!!busy} onClick={() => run("no", async () => { await riderApi.decline(o.id); navigate("/delivery"); })}>Decline</button>
+              <button type="button" className="gradient-btn" disabled={!!busy || !canTake} onClick={() => run("yes", async () => { await riderApi.accept(o.id); navigate("/delivery/trip"); })}>{busy === "yes" ? "Claiming…" : "Claim this delivery"}</button>
+            </>}
         </div>
-        {online && !canTake && !busyElsewhere && <p className="tiny">This parcel is too far from where you are now.</p>}
+        {!canTake && !busyElsewhere && <p className="tiny">{data.tooSmall ? `This order needs at least a ${(o.minVehicleLabel || "bicycle").toLowerCase()}, and your registered vehicle can't carry it.` : "You can't claim this one right now."}</p>}
       </div>
       <Progress job={o} />
     </>
   );
 }
 
-/** The parcel's story, from order placed to delivered: the seller's steps first, then the rider's. */
+/** The same eight stages every screen shows; the server says which are done. */
 function Progress({ job }) {
   if (!job.progress?.length) return null;
-  const { current, finished } = fromDoneFlags(job.progress);
   return (
     <div className="data-card">
       <h3>Order progress</h3>
-      <OrderTracker
-        label="Order progress"
-        current={current}
-        finished={finished}
-        steps={job.progress.map((p) => ({ key: p.key, label: p.label, icon: STAGE_ICON[p.key], at: p.done ? p.at : null }))}
-      />
+      <StageTimeline timeline={job.progress} />
     </div>
   );
 }
@@ -235,13 +242,64 @@ function Navigation({ job }) {
   );
 }
 
+/** Blue while the seller is still preparing it, green and gently pulsing once it is ready to collect. */
+function StatusCard({ job }) {
+  const [label, tone] = STAGE_TEXT[job.stage] || [job.statusLabel, "claimed"];
+  const text = {
+    claimed: "Head to the seller now. This card turns green, and you get your pickup code, the moment the package is ready.",
+    ready: "The package is ready. Show the seller the code below. When they enter it, the package counts as collected.",
+    collected: job.stage === "COLLECTED" ? "You have the package. Head to the buyer and tap the button below when you set off." : "Give the buyer's code to confirm the delivery.",
+  }[tone];
+  return (
+    <div className={`trip-status ${tone}`} role="status" aria-live="polite">
+      <b>{label}</b>
+      <span>{text}</span>
+    </div>
+  );
+}
+
+/** The pickup code to show the seller: only the delivery person who claimed the order ever sees it. */
+function PickupCode({ job }) {
+  if (job.status !== "ASSIGNED" || !job.ready) return null;
+  if (job.pickupCodeLocked) return <div className="form-error">Too many wrong pickup codes. Contact Ikiguzi support to confirm this collection.</div>;
+  if (!job.pickupCode) return <div className="data-card"><p className="tiny">Getting your pickup code…</p></div>;
+  return (
+    <div className="data-card pickup-code-card">
+      <h3>Your pickup code</h3>
+      <p className="tiny">Show this to {job.pickup.name}. They type it into their app to hand you the package. Don't share it with anyone else.</p>
+      <strong className="pickup-code" aria-label={`Pickup code ${job.pickupCode.split("").join(" ")}`}>{job.pickupCode}</strong>
+      {job.pickupCodeExpiresAt && <p className="tiny">Valid until {new Date(job.pickupCodeExpiresAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}. Reopen this page for a fresh one.</p>}
+    </div>
+  );
+}
+
+/** Giving a claimed order back needs a reason, so the seller and Ikiguzi know why. */
+function ReleaseForm({ job, run, navigate }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  if (!open) return <button type="button" className="outline-btn" onClick={() => setOpen(true)}>I can't do this delivery</button>;
+  return (
+    <form className="data-card" onSubmit={(e) => { e.preventDefault(); run(async () => { await riderApi.handBack(job.id, reason.trim()); navigate("/delivery"); }); }}>
+      <h3>Give this delivery back</h3>
+      <p className="tiny">Another delivery person who can carry it will be able to claim it, and it won't be offered to you again. The seller is told. You can only do this before you collect the package.</p>
+      <label className="field"><span>Why can't you do it?</span>
+        <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} minLength={5} maxLength={300} required placeholder="For example: my bike has a flat tyre" />
+      </label>
+      <div className="row-actions">
+        <button type="button" className="outline-btn" onClick={() => setOpen(false)}>Keep it</button>
+        <button type="submit" className="danger-btn" disabled={reason.trim().length < 5}>Give it back</button>
+      </div>
+    </form>
+  );
+}
+
 function Trip({ board, refresh }) {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const job = board.active;
-  if (!job) return <><PageHead eyebrow="DELIVERY" title="Current delivery" /><EmptyState title="No delivery in progress" text="Accept an offer on your dashboard to start one." /></>;
+  if (!job) return <><PageHead eyebrow="DELIVERY" title="Current delivery" /><EmptyState title="No delivery in progress" text="Claim an order on your dashboard to start one." /></>;
   const run = async (fn) => {
     setBusy(true); setError("");
     try { await fn(); await refresh(); } catch (err) { setError(extractErrorMessage(err)); } finally { setBusy(false); }
@@ -250,23 +308,24 @@ function Trip({ board, refresh }) {
   const directions = (p) => p.lat != null && <a className="outline-btn compact-btn" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`}>Directions</a>;
   return (
     <>
-      <PageHead eyebrow={`DELIVERY · ${job.orderNumber}`} title={job.statusLabel} desc={`You earn ${money(job.fee)} for this parcel (${job.distanceKm} km).`} />
+      <PageHead eyebrow={`DELIVERY · ${job.orderNumber}`} title={job.statusLabel} desc={`You earn ${money(job.fee)} for this order (${job.distanceKm} km). Needs at least a ${(job.minVehicleLabel || "bicycle").toLowerCase()}.`} />
       {error && <div className="form-error">{error}</div>}
-      {job.waitingForSeller && <div className="form-alert"><b>The seller is still preparing this parcel.</b> Head over if you like: you'll get a message the moment it's ready to collect.</div>}
+      <StatusCard job={job} />
+      <PickupCode job={job} />
       <Navigation job={job} />
       <Progress job={job} />
       <div className="data-card"><h3>{job.status === "ASSIGNED" ? "Pick up here" : "Picked up from"}</h3><p><b>{job.pickup.name}</b> · {job.pickup.address}</p>{job.status === "ASSIGNED" && directions(job.pickup)}</div>
       <div className="data-card">
         <h3>Deliver to</h3>
         <p><b>{job.customer?.name}</b> · {job.dropoff.address}</p>
-        <p className="tiny">{job.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}</p>
+        {job.itemCount > 0 && <p className="tiny">{job.itemCount} item{job.itemCount === 1 ? "" : "s"}</p>}
         {job.customer?.phone && <a className="outline-btn compact-btn" href={`tel:${job.customer.phone}`}>Call the buyer</a>} {job.status !== "ASSIGNED" && directions(job.dropoff)}
       </div>
-      {next && <button type="button" className="gradient-btn" disabled={busy} onClick={() => window.confirm(`${STEP_LABEL[next]}? This can't be undone.`) && run(() => riderApi.step(job.id, next))}>{busy ? "…" : STEP_LABEL[next]}</button>}
-      {job.status === "ASSIGNED" && <button type="button" className="outline-btn" disabled={busy} onClick={() => window.confirm("Hand this parcel back? Another rider will get it, and it won't be offered to you again.") && run(async () => { await riderApi.handBack(job.id); navigate("/delivery"); })}>Hand it back</button>}
+      {next && <button type="button" className="gradient-btn" disabled={busy} onClick={() => window.confirm(`${STEP_LABEL[next]}?`) && run(() => riderApi.step(job.id, next))}>{busy ? "…" : STEP_LABEL[next]}</button>}
+      {job.status === "ASSIGNED" && <ReleaseForm job={job} run={run} navigate={navigate} />}
       {job.canConfirm && <form className="data-card" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await riderApi.confirm(job.id, code.trim()); window.alert(`Delivered. You earned ${money(r.earned)}.`); navigate("/delivery"); }); }}>
-        <h3>The buyer's code</h3>
-        <p className="tiny">Ask for the 6-digit code on their order only when the parcel is in their hands. Five wrong codes lock the delivery for Ikiguzi support.</p>
+        <h3>The buyer's delivery code</h3>
+        <p className="tiny">Ask for the 6-digit code on their order only when the package is in their hands. Five wrong codes lock the delivery for Ikiguzi support.</p>
         <input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="••••••" aria-label="Delivery code" />
         <button type="submit" className="gradient-btn" disabled={busy || code.length !== 6}>Confirm delivery</button>
       </form>}
@@ -317,6 +376,14 @@ export default function RiderDashboard() {
   const queryClient = useQueryClient();
   const { data: board, error, isPending } = useQuery({ queryKey: BOARD, queryFn: loadBoard, refetchInterval: 10_000 });
   useSharedLocation(Boolean(board?.rider?.isOnline && board.rider.status === "APPROVED"));
+  // A new order opening up, a package becoming ready: the board updates at once, with no manual refresh.
+  useEffect(() => {
+    const socket = getSocket();
+    if (!socket) return undefined;
+    const onNote = () => { queryClient.invalidateQueries({ queryKey: BOARD }); queryClient.invalidateQueries({ queryKey: ["rider", "offer"] }); };
+    socket.on("notification", onNote);
+    return () => socket.off("notification", onNote);
+  }, [queryClient]);
   const refresh = () => queryClient.invalidateQueries({ queryKey: BOARD });
   const page = isPending ? <Loading />
     : error ? <div className="form-error">{extractErrorMessage(error)}</div>

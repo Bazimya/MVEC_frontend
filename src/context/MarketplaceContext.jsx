@@ -71,6 +71,9 @@ export function MarketplaceProvider({ children }) {
 
   const [cart, setCart] = useState(() => readJson(GUEST_CART_KEY).map(fromGuestItem));
   const [wishlist, setWishlist] = useState([]);
+  // 'loading' | 'ready' | 'error': whether the account's wishlist has come from the server,
+  // so a page never shows a guessed count.
+  const [wishlistStatus, setWishlistStatus] = useState('loading');
   const [cartLoading, setCartLoading] = useState(false);
   const [cartNotice, setCartNotice] = useState('');
   const loadSeq = useRef(0);
@@ -130,6 +133,7 @@ export function MarketplaceProvider({ children }) {
     };
   };
   useEffect(() => {
+    setWishlistStatus('loading');
     if (!userId) {
       setWishlist([]);
       return undefined;
@@ -142,10 +146,15 @@ export function MarketplaceProvider({ children }) {
       .then((items) => {
         if (!alive) return;
         setWishlist(items.map(fromServerWish));
+        setWishlistStatus('ready');
         localStorage.removeItem(wishlistKey(userId));
         localStorage.removeItem(LEGACY_WISHLIST_KEY);
       })
-      .catch(() => alive && setWishlist(local.map((x) => ({ ...x, id: String(x.id || x._id) }))));
+      .catch(() => {
+        if (!alive) return;
+        setWishlist(local.map((x) => ({ ...x, id: String(x.id || x._id) })));
+        setWishlistStatus('error');
+      });
     return () => { alive = false; };
   }, [userId]);  
 
@@ -278,6 +287,7 @@ export function MarketplaceProvider({ children }) {
     cartNotice,
     dismissCartNotice,
     wishlistCount: wishlist.length,
+    wishlistStatus,
     addToCart,
     removeFromCart,
     updateCartQty,
@@ -286,7 +296,7 @@ export function MarketplaceProvider({ children }) {
     isWishlisted,
     clearWishlist,
     clearCart,
-  }), [cart, wishlist, cartCount, cartLoading, cartNotice, dismissCartNotice, addToCart, removeFromCart, updateCartQty, loadCart, toggleWishlist, isWishlisted, clearWishlist, clearCart]);
+  }), [cart, wishlist, cartCount, cartLoading, cartNotice, dismissCartNotice, wishlistStatus, addToCart, removeFromCart, updateCartQty, loadCart, toggleWishlist, isWishlisted, clearWishlist, clearCart]);
 
   return <MarketplaceContext.Provider value={value}>{children}</MarketplaceContext.Provider>;
 }

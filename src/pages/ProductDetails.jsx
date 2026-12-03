@@ -10,7 +10,6 @@ import { useAuth } from '../context/AuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import ProductImage from '../components/ProductImage';
 import { money, ratingLabel, formatDate } from '../utils/format';
-import { getCompare, toggleCompare } from '../utils/compare';
 
 const Stars = ({ value }) => {
   const full = Math.round(Number(value) || 0);
@@ -31,9 +30,9 @@ export default function ProductDetails() {
   const [reviews, setReviews] = useState([]);
   const [feedback, setFeedback] = useState(null); // { ok, message }
   const [adding, setAdding] = useState(false);
-  const [comparing, setComparing] = useState(false);
+  const [descOpen, setDescOpen] = useState(false);
+  const [allReviews, setAllReviews] = useState(false);
   const [variant, setVariant] = useState(null);
-  useEffect(() => { setComparing(getCompare().includes(String(id))); }, [id]);
 
   useEffect(() => {
     let alive = true;
@@ -41,6 +40,8 @@ export default function ProductDetails() {
     setFeedback(null);
     setQty(1);
     setVariant(null);
+    setDescOpen(false);
+    setAllReviews(false);
     if (!id || id === 'undefined') { setProduct(null); setLoading(false); return undefined; }
     // Fetch the product itself (fresh price and stock); fall back to the
     // cached catalogue for old links that use the public product code.
@@ -96,13 +97,23 @@ export default function ProductDetails() {
     if (!user) { navigate('/login', { state: { from: `${location.pathname}${location.search}` } }); return; }
     toggleWishlist(p);
   };
+  const longDescription = String(p.description || '').length > 180;
+  const shownReviews = allReviews ? reviews : reviews.slice(0, 3);
+  const verified = (p.sellerBadges || []).filter((b) => b.code === 'VERIFIED');
 
-  return <Storefront><main className="detail-page">
-    <nav className="breadcrumbs" aria-label="Breadcrumb"><Link to="/">Home</Link> / <Link to="/shop">Shop</Link> / {p.category && <><Link to={`/shop?category=${encodeURIComponent(p.category)}`}>{p.category}</Link> / </>}{p.name}</nav>
+  const note = feedback && (
+    <div className={`detail-note ${feedback.ok ? 'ok' : 'bad'}`} role="status">{feedback.message}{feedback.ok && <> <Link to="/cart">View cart</Link></>}</div>
+  );
+  const addButton = <button type="button" className="detail-add" onClick={addToCartClick} disabled={soldOut || adding}><Icon name="cart" /> {soldOut ? 'Out of stock' : adding ? 'Adding…' : 'Add to cart'}</button>;
+  const buyButton = <button type="button" className="detail-buy" onClick={buy} disabled={soldOut}>Buy now</button>;
+
+  return <Storefront><main className="detail-page detail-simple">
+    <button type="button" className="detail-back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/shop'))}><Icon name="arrow" size={16} /> Back</button>
     <section className="detail-card">
       <div className="detail-gallery">
         <div className="detail-stage">
           <ProductImage src={shownImage} alt={p.name} />
+          <button type="button" className={'detail-heart' + (wished ? ' saved' : '')} onClick={wish} aria-pressed={wished} aria-label={wished ? 'Remove from wishlist' : 'Save to wishlist'}><Icon name="heart" /></button>
         </div>
         {images.length > 1 && (
           <div className="gallery-thumbs" role="group" aria-label="Product images">
@@ -115,55 +126,53 @@ export default function ProductDetails() {
         )}
       </div>
       <div className="detail-copy">
-        <small>{p.category}{p.sku ? ` · SKU ${p.sku}` : ''}</small>
+        {p.category && <small>{p.category}</small>}
         <h1>{p.name}</h1>
         <div className="rating large">★ {ratingLabel(p.rating)} <span>{reviews.length} review{reviews.length === 1 ? '' : 's'}</span></div>
         <DealTag deal={p.deal} />
         <div className="price-line"><strong>{money(line.price)}</strong>{onSale && <del>{money(line.oldPrice)}</del>}{onSale && <span>{Math.round((1 - line.price / line.oldPrice) * 100)}% OFF</span>}</div>
         {hasVariants && <VariantPicker options={p.variantOptions} variants={p.variants} value={variant} onChange={(v) => { setVariant(v); setQty(1); setFeedback(null); if (v?.image) setActiveImage(v.image); }} />}
-        <p className={soldOut ? 'stock-line out' : needsChoice ? 'stock-line' : stock <= 5 ? 'stock-line low' : 'stock-line'}>
-          {soldOut ? 'Out of stock' : needsChoice ? `Choose ${p.variantOptions.map((o) => o.name.toLowerCase()).join(' and ')}` : stock <= 5 ? `Only ${stock} left in stock` : 'In stock'}
-        </p>
+        {(soldOut || (!needsChoice && stock <= 5)) && (
+          <p className={soldOut ? 'stock-line out' : 'stock-line low'}>{soldOut ? 'Out of stock' : `Only ${stock} left in stock`}</p>
+        )}
         <StockAlerts productId={p.id} soldOut={soldOut} signedIn={Boolean(user)} onSignIn={() => navigate('/login', { state: { from: `${location.pathname}${location.search}` } })} />
-        {p.description && <p>{p.description}</p>}
-        <div className="vendor-line"><div className="vendor-avatar" aria-hidden="true">{(p.vendor || 'M')[0]}</div><div><small>Sold by</small><span>{p.vendor}</span>{p.bulkSeller && <span className="bulk-flag">Supplier · sells in bulk</span>}<SellerBadges badges={p.sellerBadges} /></div></div>
-        <div className="attributes">{Object.entries(p.attributes || {}).filter(([, v]) => v).map(([k, v]) => <div key={k}><small>{k}</small><b>{v}</b></div>)}</div>
-        {!user && <div className="guest-shopping-note">✓ You can browse and add to cart without an account. You&apos;ll sign in at checkout.</div>}
-        {feedback && <div className={`form-alert ${feedback.ok ? 'success' : 'error'}`} role="status">{feedback.message}{feedback.ok && (feedback.compare ? <> <Link to="/buyer/compare">Open compare</Link></> : <> <Link to="/cart">View cart</Link></>)}</div>}
-        <div className="purchase-row">
+        <div className="detail-qty">
+          <span className="detail-qty-label">Quantity</span>
           <div className="qty" aria-label="Quantity">
             <button type="button" onClick={() => changeQty(qty - 1)} disabled={soldOut || qty <= 1} aria-label="Decrease quantity">−</button>
             <span aria-live="polite">{qty}</span>
             <button type="button" onClick={() => changeQty(qty + 1)} disabled={soldOut || qty >= maxQty} aria-label="Increase quantity">+</button>
           </div>
-          <button type="button" className={'outline-btn ' + (wished ? 'wishlist-saved' : '')} onClick={wish} aria-pressed={wished}><Icon name="heart" /> {wished ? 'Saved' : 'Wishlist'}</button>
-          <button type="button" className="gradient-btn" onClick={addToCartClick} disabled={soldOut || adding}><Icon name="cart" /> {adding ? 'Adding…' : 'Add to cart'}</button>
-          <button type="button" className="buy-btn" onClick={buy} disabled={soldOut}>Buy now</button>
-          <button type="button" className={'outline-btn compare-btn ' + (comparing ? 'wishlist-saved' : '')} aria-pressed={comparing}
-            onClick={() => { const r = toggleCompare(p.id); setComparing(r.ids.includes(String(p.id))); setFeedback({ ok: r.ok, message: r.message, compare: true }); }}>
-            ⇄ {comparing ? 'Comparing' : 'Compare'}
-          </button>
         </div>
-        <div className="product-trust"><span>✓ Mobile money or card</span><span>✓ Payment held until delivery</span><span>✓ Delivery code at your door</span><span>✓ Returns after delivery</span></div>
+        {/* Wide screens: the buttons sit here, in the page. */}
+        <div className="detail-actions">{note}<div className="detail-actions-row">{addButton}{buyButton}</div></div>
+        {p.description && (
+          <div className="detail-desc">
+            <p className={longDescription && !descOpen ? 'clamped' : ''}>{p.description}</p>
+            {longDescription && <button type="button" className="text-btn" onClick={() => setDescOpen((v) => !v)}>{descOpen ? 'Show less' : 'Read more'}</button>}
+          </div>
+        )}
+        <div className="vendor-line"><div className="vendor-avatar" aria-hidden="true">{(p.vendor || 'M')[0]}</div><div><small>Sold by</small><span>{p.vendor}</span>{p.bulkSeller && <span className="bulk-flag">Supplier · sells in bulk</span>}<SellerBadges badges={verified} /></div></div>
       </div>
     </section>
+
     <section className="reviews-section">
-      <div><span className="eyebrow">CUSTOMER FEEDBACK</span><h2>Ratings & reviews</h2><p>Reviews are written by buyers after their order is delivered.</p></div>
-      <div className="review-layout">
-        <div className="review-score"><strong>{ratingLabel(p.rating)}</strong><div><Stars value={p.rating} /></div><span>{reviews.length} review{reviews.length === 1 ? '' : 's'}</span></div>
-        <div className="review-form">
-          <h3>Recent reviews</h3>
-          {reviews.length === 0 && <p className="tiny">No reviews yet.</p>}
-          {reviews.map((r) => (
-            <div className="message-bubble theirs" key={r.id}>
-              <p><Stars value={r.rating} /> {r.review || r.comment || r.reviewText}</p>
-              <small>{r.reviewer || (typeof r.user === 'string' ? r.user : r.user?.fullName) || 'Verified buyer'}{r.isVerifiedPurchase ? ' · Verified purchase' : ''} · {formatDate(r.date || r.createdAt)}</small>
-              {r.vendorReply && <div className="review-seller-reply"><b>Seller reply</b><p>{r.vendorReply}</p></div>}
-            </div>
-          ))}
-          <p className="tiny" style={{ marginTop: 12 }}>Bought this product? <Link to="/orders">Leave a review from your order</Link> after it&apos;s delivered.</p>
+      <div className="reviews-head"><h2>Ratings &amp; reviews</h2><span className="reviews-score"><Stars value={p.rating} /> <b>{ratingLabel(p.rating)}</b> · {reviews.length} review{reviews.length === 1 ? '' : 's'}</span></div>
+      {reviews.length === 0 && <p className="tiny">No reviews yet.</p>}
+      {shownReviews.map((r) => (
+        <div className="message-bubble theirs" key={r.id}>
+          <p><Stars value={r.rating} /> {r.review || r.comment || r.reviewText}</p>
+          <small>{r.reviewer || (typeof r.user === 'string' ? r.user : r.user?.fullName) || 'Verified buyer'}{r.isVerifiedPurchase ? ' · Verified purchase' : ''} · {formatDate(r.date || r.createdAt)}</small>
+          {r.vendorReply && <div className="review-seller-reply"><b>Seller reply</b><p>{r.vendorReply}</p></div>}
         </div>
-      </div>
+      ))}
+      {reviews.length > 3 && <button type="button" className="text-btn" onClick={() => setAllReviews((v) => !v)}>{allReviews ? 'Show fewer' : `Show all ${reviews.length} reviews`}</button>}
     </section>
+
+    {/* Phone-sized screens: the two buttons float at the bottom, so nobody scrolls to buy. */}
+    <div className="detail-dock" role="region" aria-label="Buy this product">
+      {note}
+      <div className="detail-dock-bar">{addButton}{buyButton}</div>
+    </div>
   </main></Storefront>;
 }

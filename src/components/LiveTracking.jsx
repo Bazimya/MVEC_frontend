@@ -6,7 +6,7 @@ import { extractErrorMessage } from "../API/client";
 import LiveMap from "./LiveMap";
 import { parcelPoints, minutesLeft, kmLeft, kigaliTime as time } from "../utils/liveTracking";
 
-const VEHICLE = { MOTORBIKE: "Motorbike", BICYCLE: "Bicycle", CAR: "Car", ON_FOOT: "On foot" };
+const VEHICLE = { MOTORCYCLE: "Motorcycle", MOTORBIKE: "Motorcycle", BICYCLE: "Bicycle", CAR: "Car" };
 function Parcel({ p, viewer }) {
   const loc = p.rider.location;
   return (

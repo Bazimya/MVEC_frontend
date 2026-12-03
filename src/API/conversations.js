@@ -18,12 +18,16 @@ export const conversationsApi = {
     client.post("/conversations", payload).then((r) => ({ ...r.data, conversation: conversation(r.data.conversation) })),
   getAll: () =>
     client.get("/conversations").then((r) => ({ ...r.data, conversations: (r.data.conversations || []).map(conversation) })),
-  getMessages: (id) =>
-    client.get(`/conversations/${id}/messages`).then((r) => ({ ...r.data, messages: (r.data.messages || []).map(normalizeMessage) })),
+  // Page 1 is the latest 30; higher pages are older.
+  getMessages: (id, page = 1) =>
+    client.get(`/conversations/${id}/messages`, { params: { page } }).then((r) => ({ ...r.data, messages: (r.data.messages || []).map(normalizeMessage) })),
   sendMessage: (id, payload) =>
     client.post(`/conversations/${id}/messages`, payload).then((r) => ({ ...r.data, message: normalizeMessage(r.data.message) })),
   markRead: (id) =>
     client.patch(`/conversations/${id}/read`).then((r) => r.data),
-  searchContacts: (q) =>
-    client.get("/conversations/contacts", { params: { q } }).then((r) => ({ ...r.data, contacts: (r.data.contacts || []).map(person) })),
+  // The message directory: { q, type, browse: 1 }.
+  searchContacts: (params) =>
+    client.get("/conversations/contacts", { params }).then((r) => ({ ...r.data, contacts: (r.data.contacts || []).map(person) })),
+  getProfile: (userId) =>
+    client.get(`/conversations/contacts/${userId}`).then((r) => r.data.profile),
 };

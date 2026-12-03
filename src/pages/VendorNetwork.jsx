@@ -216,8 +216,8 @@ export default function VendorNetwork() {
     setError("");
     setContacting(idOf(s));
     try {
-      await conversationsApi.create({ recipientId: idOf(s.user), subject: `Wholesale enquiry: ${s.businessName}` });
-      navigate("/vendor/messages");
+      const res = await conversationsApi.create({ recipientId: idOf(s.user), subject: `Wholesale enquiry: ${s.businessName}` });
+      navigate("/vendor/messages", { state: { conversationId: res.conversation.id } });
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {

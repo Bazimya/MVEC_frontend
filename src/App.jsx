@@ -14,6 +14,7 @@ const Home = lazy(() => import("./pages/Home"));
 const Deals = lazy(() => import("./pages/Deals"));
 const Advertise = lazy(() => import("./pages/Advertise"));
 const MyReturns = lazy(() => import("./pages/account/MyReturns"));
+const ShopSettings = lazy(() => import("./pages/account/ShopSettings"));
 const ReturnsAdmin = lazy(() => import("./pages/admin/ReturnsAdmin"));
 const Login = lazy(() => import("./pages/Login"));
 const Signup = lazy(() => import("./pages/Signup"));
@@ -121,6 +122,7 @@ export default function App() {
         element={<OrdersGate />}
       />
       <Route path="/account/returns" element={<RequireAuth><MyReturns /></RequireAuth>} />
+      <Route path="/account/settings" element={<RequireAuth><ShopSettings /></RequireAuth>} />
       <Route
         path="/orders/:id"
         element={<OrdersGate><OrderDetails /></OrdersGate>}
