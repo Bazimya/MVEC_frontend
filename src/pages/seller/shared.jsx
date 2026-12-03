@@ -121,7 +121,7 @@ export function Metric({ label, value, icon, sub }) {
 }
 
 export function Loading({ label = 'Loading…' }) {
-  return <div className="empty-state"><h3>{label}</h3></div>;
+  return <div className="empty-state is-loading" role="status"><i className="dash-spinner" aria-hidden="true" /><h3>{label}</h3></div>;
 }
 
 export function EmptyState({ title, text, action }) {

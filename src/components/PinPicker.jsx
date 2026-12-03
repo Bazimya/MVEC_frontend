@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Map as MapLibreMap, Marker, NavigationControl, STYLE_URL, KIGALI } from "../lib/maplibre";
+import { Map as MapLibreMap, Marker, NavigationControl, STYLE_URL, KIGALI, webglAvailable, NO_WEBGL_TEXT } from "../lib/maplibre";
 import { geoApi } from "../API/geo";
 
 const round = (n) => Math.round(n * 1e6) / 1e6;
@@ -17,6 +17,8 @@ export default function PinPicker({ value, onChange, label, help, allowGps = fal
   const markerRef = useRef(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  // No map without WebGL2: the address search below still places the pin.
+  const [noGl] = useState(() => !webglAvailable());
   const [failed, setFailed] = useState(false);
   const [locating, setLocating] = useState("");
   const [found, setFound] = useState("");
@@ -41,8 +43,16 @@ export default function PinPicker({ value, onChange, label, help, allowGps = fal
   }, [query]);
 
   useEffect(() => {
+    if (noGl || !boxRef.current) return undefined;
     const start = value || KIGALI;
-    const map = new MapLibreMap({ container: boxRef.current, style: STYLE_URL, center: [start.lng, start.lat], zoom: value ? 16 : 12, attributionControl: { compact: true } });
+    let map;
+    try {
+      map = new MapLibreMap({ container: boxRef.current, style: STYLE_URL, center: [start.lng, start.lat], zoom: value ? 16 : 12, attributionControl: { compact: true } });
+    } catch {
+      // Creating the map can still fail on some graphics setups: show the fallback, never crash the page.
+      setFailed(true);
+      return undefined;
+    }
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
     let loaded = false;
     map.once("styledata", () => { loaded = true; });
@@ -102,14 +112,16 @@ export default function PinPicker({ value, onChange, label, help, allowGps = fal
     <div className="field pin-picker">
       <span>{label}</span>
       {help && <small className="tiny">{help}</small>}
-      {failed
-        ? <p className="tiny">The map couldn't load. Check your connection and refresh the page.</p>
+      {noGl
+        ? <p className="tiny pin-fallback">{NO_WEBGL_TEXT} You can still continue: type your street and sector, then press <b>Find on map</b> and we place the pin from the address.</p>
+        : failed
+        ? <p className="tiny">The map couldn't load. Check your connection and refresh the page, or type your street and press <b>Find on map</b>.</p>
         : <div ref={boxRef} style={{ height: 260, borderRadius: 12, overflow: "hidden", marginTop: 6 }} />}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
         {query.length >= 4 && <button type="button" className="gradient-btn compact-btn" onClick={findTyped} disabled={finding}>{finding ? "Finding…" : "Find on map"}</button>}
         {allowGps && <button type="button" className="outline-btn compact-btn" onClick={useMyLocation}>Use my location</button>}
         {value && <button type="button" className="outline-btn compact-btn" onClick={() => place(null)}>Remove pin</button>}
-        <small className="tiny">{locating || (found && value ? `Pinned from the address (${found}). Drag the pin if it's off.` : value ? `Pin set at ${value.lat}, ${value.lng}` : searchText !== undefined && searchText !== "" ? "Type the street and the pin follows, or tap the map." : "Tap the map to drop the pin.")}</small>
+        <small className="tiny">{locating || (found && value ? `Pinned from the address (${found}).${noGl || failed ? "" : " Drag the pin if it's off."}` : value ? `Pin set at ${value.lat}, ${value.lng}` : noGl || failed ? "Type the street and sector, then press Find on map." : searchText !== undefined && searchText !== "" ? "Type the street and the pin follows, or tap the map." : "Tap the map to drop the pin.")}</small>
       </div>
     </div>
   );

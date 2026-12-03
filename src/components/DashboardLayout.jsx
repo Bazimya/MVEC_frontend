@@ -1,7 +1,7 @@
 import {useState,useEffect} from 'react';import {Link,useLocation,useNavigate} from 'react-router-dom';import {useAuth} from '../context/AuthContext';import Icon from './Icon';import ThemeToggle from './ThemeToggle';import CommandPalette from './CommandPalette';
 import {navGroupsForRole} from '../data/navItems';
 import {staffCan,STAFF_ROLE_LABEL} from '../data/staffAccess';
-import {PORTAL_PROFILE} from '../pages/Profile';
+import {PORTAL_PROFILE} from '../data/accountMenu';
 import NotificationBell from './NotificationBell';
 import useAdminBadges from './dashboard/useAdminBadges';
 import { resolveImageUrl } from '../utils/imageUrl';

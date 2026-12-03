@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Map as MapLibreMap, Marker, NavigationControl, LngLatBounds, STYLE_URL, KIGALI } from "../lib/maplibre";
+import { Map as MapLibreMap, Marker, NavigationControl, LngLatBounds, STYLE_URL, KIGALI, webglAvailable, NO_WEBGL_TEXT } from "../lib/maplibre";
 
 const ROUTE = "live-route";
 
@@ -28,9 +28,17 @@ export default function LiveMap({ points = [], route = null, height = 300 }) {
   const pendingFit = useRef(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [noGl] = useState(() => !webglAvailable());
 
   useEffect(() => {
-    const map = new MapLibreMap({ container: boxRef.current, style: STYLE_URL, center: [KIGALI.lng, KIGALI.lat], zoom: 12, attributionControl: { compact: true } });
+    if (noGl || !boxRef.current) return undefined;
+    let map;
+    try {
+      map = new MapLibreMap({ container: boxRef.current, style: STYLE_URL, center: [KIGALI.lng, KIGALI.lat], zoom: 12, attributionControl: { compact: true } });
+    } catch {
+      setFailed(true);
+      return undefined;
+    }
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
     let loaded = false;
     map.on("error", () => { if (!loaded) setFailed(true); });
@@ -108,7 +116,9 @@ export default function LiveMap({ points = [], route = null, height = 300 }) {
       : { type: "FeatureCollection", features: [] });
   }, [route, ready]);
 
-  return failed
+  return noGl
+    ? <p className="tiny">{NO_WEBGL_TEXT} Everything else on this page still works.</p>
+    : failed
     ? <p className="tiny">The map couldn't load. Check your connection and refresh the page.</p>
     : <div ref={boxRef} className="live-map" style={{ height }} />;
 }

@@ -11,6 +11,7 @@ import { money } from "../utils/format";
 import { confirmStep, stepLabelFor } from "../pages/seller/shared";
 import ProductImage from "./ProductImage";
 import { getSocket } from "../services/socket";
+import DeliveryOptions from "./DeliveryOptions";
 
 const dateDMY = (d) => (d ? new Date(d).toLocaleDateString("en-GB") : "—");
 const titleCase = (s) => String(s || "").toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -81,6 +82,7 @@ function normalizeRetail(o, role, userId) {
     riderName: rider?.name || "",
     vehicle: deliveries[0]?.minVehicleLabel || "",
     image: first?.image || "",
+    deliveredBy: o.deliveredBy?.label || "",
     deliveryStatus: deliveries.length ? deliveries.map((d) => titleCase(d.stage || d.status)).join(", ") : pickup ? "Buyer collects" : (o.shippingBreakdown || [])[0]?.method === "RIDER" ? "Waiting for the seller to accept" : "Seller delivers",
     id: idOf(o),
     number: o.orderNumber,
@@ -249,6 +251,7 @@ export default function DeliveryTracking({ role = "vendor", initialTab = "active
       <button type="button" className="outline-btn" onClick={() => { setLoading(true); load(); }}>Refresh</button>
     </div>
     {error && <div className="form-alert error" role="alert">{error}</div>}
+    {role === "vendor" && <DeliveryOptions onChanged={load} />}
 
     <div className="metric-grid">
       <div className="metric"><div className="metric-icon"><Icon name="box" /></div><div><span>In progress</span><strong>{counts.active}</strong><small>{wholesale ? "Wholesale orders" : "Parcels on the way"}</small></div></div>
@@ -297,6 +300,7 @@ export default function DeliveryTracking({ role = "vendor", initialTab = "active
               <small>{o.party}{o.phone ? ` · ${o.phone}` : ""} · {dateDMY(o.date)}</small>
               {o.place && <small>Deliver to: {o.place}</small>}
               {o.sellers && role !== "vendor" && <small>Seller: {o.sellers}</small>}
+              {o.deliveredBy && !wholesale && <small>Delivery: {o.deliveredBy}</small>}
             </div>
             <div className="dlv-money">
               <strong>{money(o.amount)}</strong>
@@ -332,6 +336,7 @@ export default function DeliveryTracking({ role = "vendor", initialTab = "active
             <div><dt>Product</dt><dd>{o.image && <ProductImage src={o.image} alt="" />}{o.title}</dd></div>
             <div><dt>Buyer</dt><dd>{o.party}</dd></div>
             <div><dt>Vendor</dt><dd>{o.sellers || "—"}</dd></div>
+            <div><dt>Delivered by</dt><dd>{o.deliveredBy || "—"}</dd></div>
             <div><dt>Delivery person</dt><dd>{o.riderName || (o.deliveries.length ? "Not claimed yet" : "—")}</dd></div>
             <div><dt>Delivery status</dt><dd>{o.deliveryStatus}</dd></div>
             <div><dt>Vehicle needed</dt><dd>{o.vehicle || "—"}</dd></div>

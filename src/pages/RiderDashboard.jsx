@@ -123,7 +123,7 @@ function Home({ board, refresh }) {
           ? <div className="data-card"><div className="data-card-head"><div><h3>Current delivery · {active.orderNumber}</h3><span>{active.statusLabel}</span></div><button type="button" className="gradient-btn" onClick={() => navigate("/delivery/trip")}>Open</button></div></div>
           : <div className="data-card">
             <div className="data-card-head"><div><h3>Available deliveries</h3><span>Orders your {VEHICLE_LABEL[rider.vehicleType]?.toLowerCase() || "vehicle"} can carry. The first delivery person to claim one gets it, so you can head to the seller while they prepare it.</span></div></div>
-            {!offers.length && <EmptyState title="No deliveries right now" text="New ones appear here the moment a seller accepts an order." />}
+            {!offers.length && <EmptyState title="No deliveries right now" text="An order appears here the moment its seller accepts it, if your vehicle can carry it. Only stores that have a pickup pin and Ikiguzi delivery switched on send orders to delivery people; other sellers deliver their own." />}
             {offers.map((o) => (
               <div key={o.id} className="list-row rider-offer-row rider-job available">
                 <div>

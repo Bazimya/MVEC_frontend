@@ -1,3 +1,5 @@
+import ProfileHeader from "../components/account/ProfileHeader";
+import { Loading, useNotice } from "./seller/shared";
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
@@ -506,6 +508,7 @@ function Withdrawals() {
 
 function Profile() {
   const { refresh } = useAuth();
+  const notice = useNotice();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState({ fullName: "", phone: "", email: "", displayName: "", bio: "", website: "" });
@@ -578,8 +581,10 @@ function Profile() {
 
   return <>
     <div className="dash-page-head"><div><span className="eyebrow">AFFILIATE PROFILE</span><h1>Profile</h1><p>Manage your account details and password without leaving the dashboard.</p></div></div>
+    {notice.banner}
+    <ProfileHeader notify={notice}><Link className="outline-btn" to="/account/settings#addresses"><Icon name="pin" size={15} /> Addresses</Link></ProfileHeader>
     {loadError && <div className="form-error">{loadError}</div>}
-    {loading ? <div className="empty-state"><h3>Loading…</h3></div> : <div className="profile-grid">
+    {loading ? <Loading /> : <div className="dash-grid">
       <form className="data-card" onSubmit={saveProfile}>
         <h3>Account details</h3>
         <label className="field"><span>Full name *</span><input value={form.fullName} onChange={set("fullName")} required /></label>

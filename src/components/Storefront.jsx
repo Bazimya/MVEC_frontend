@@ -1,23 +1,28 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import { useAuth } from '../context/AuthContext';
 import ThemeToggle from './ThemeToggle';
+import AccountMenu from './account/AccountMenu';
+import ExploreMenu from './ExploreMenu';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { loadCatalog } from '../services/catalogApi';
 import { useLanguage } from '../context/LanguageContext';
 import NotificationBell from './NotificationBell';
+import useOrderCount from '../lib/useOrderCount';
 import ProductImage from './ProductImage';
 import { money } from '../utils/format';
 import TestModeBanner from './TestModeBanner';
+import { PORTAL_PROFILE } from '../data/accountMenu';
+import useSignOut from '../lib/useSignOut';
 import { CategoriesAccordion, CategoriesDropdown, useNavCategories } from './CategoriesMenu';
 
-const DASHBOARD_BY_ROLE = { vendor: '/vendor', supplier: '/supplier', affiliate: '/affiliate', delivery: '/delivery', super_admin: '/admin' };
 const NOTIFICATIONS_BY_ROLE = { vendor: '/vendor/notifications', supplier: '/supplier/notifications', affiliate: '/affiliate/notifications', delivery: '/delivery/notifications', super_admin: '/admin/notifications' };
 
 /** The shop pages' frame: one header row, the page, a short footer. */
 export default function Storefront({ children }) {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const signOut = useSignOut();
   const { cartCount, wishlistCount, cartNotice, dismissCartNotice } = useMarketplace();
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -59,10 +64,12 @@ export default function Storefront({ children }) {
     setSuggestOpen(false);
     navigate(`/shop?q=${encodeURIComponent(search.trim())}`);
   };
-  const dashboard = DASHBOARD_BY_ROLE[user?.role];
+  // Buyers (accounts with no seller/admin dashboard) see how many orders are open, in the account menu.
+  const isBuyer = Boolean(user) && !PORTAL_PROFILE[user.role];
+  const orderCount = useOrderCount(isBuyer, location.pathname);
   const notificationPath = NOTIFICATIONS_BY_ROLE[user?.role] || '/buyer/notifications';
-  const accountPath = dashboard || '/profile';
-  const links = [['/', t('home')], ['/shop', t('shop')], ['/deals', t('deals')], ['/vendors', t('vendors')], ['/buyer/recommendations', t('forYou')]];
+  const links = [['/', t('home')], ['/shop', t('shop')]];
+  const explore = [['/deals', t('deals')], ['/vendors', t('vendors')], ['/buyer/recommendations', t('forYou')]];
   const activeCategory = location.pathname === '/shop' ? new URLSearchParams(location.search).get('category') || '' : '';
   const isActive = (to) => (to.includes('?') ? `${location.pathname}${location.search}` === to : location.pathname === to && !location.search.includes('deal='));
 
@@ -75,10 +82,9 @@ export default function Storefront({ children }) {
         </button>
         <Link to="/" className="site-logo">Ikiguzi</Link>
         <nav className="site-nav" aria-label="Main">
-          {links.map(([to, label]) => <Fragment key={to}>
-            <Link to={to} className={isActive(to) ? 'active' : undefined} aria-current={isActive(to) ? 'page' : undefined}>{label}</Link>
-            {to === '/shop' && <CategoriesDropdown active={activeCategory} menu={categoryMenu} closeSignal={`${location.pathname}${location.search}`} />}
-          </Fragment>)}
+          {links.map(([to, label]) => <Link key={to} to={to} className={isActive(to) ? 'active' : undefined} aria-current={isActive(to) ? 'page' : undefined}>{label}</Link>)}
+          <CategoriesDropdown active={activeCategory} menu={categoryMenu} closeSignal={`${location.pathname}${location.search}`} />
+          <ExploreMenu links={explore} />
         </nav>
         <div className={'site-search' + (searchOpen ? ' open' : '')} ref={searchRef}>
           <form role="search" onSubmit={(e) => { e.preventDefault(); submitSearch(); }}>
@@ -101,25 +107,25 @@ export default function Storefront({ children }) {
         </div>
         <div className="site-actions">
           <button type="button" className="site-icon site-search-btn" onClick={() => setSearchOpen((v) => !v)} aria-expanded={searchOpen} aria-label={t('search')}><Icon name="search" /></button>
-          <ThemeToggle />
+          {/* Signed in, dark mode lives in the account menu. */}
+          {!user && <ThemeToggle />}
           <Link className="site-icon site-hide-sm" to="/wishlist" aria-label={`Wishlist, ${wishlistCount} items`}><Icon name="heart" />{wishlistCount > 0 && <em>{wishlistCount}</em>}</Link>
-          {user && <NotificationBell to={notificationPath} className="site-icon" badgeClass="" badgeTag="em" hideOnSmall />}
-          {user
-            ? <Link className="site-icon site-hide-sm" to={accountPath} aria-label="My account"><Icon name="user" /></Link>
-            : <Link className="site-signin" to="/login" state={{ from: `${location.pathname}${location.search}` }}>{t('signIn')}</Link>}
           <Link className="site-icon" to="/cart" aria-label={`Cart, ${cartCount} items`}><Icon name="cart" />{cartCount > 0 && <em>{cartCount}</em>}</Link>
+          {user && <NotificationBell to={notificationPath} className="site-icon" badgeClass="" badgeTag="em" />}
+          {user
+            ? <AccountMenu openOrders={orderCount.open} />
+            : <Link className="site-signin" to="/login" state={{ from: `${location.pathname}${location.search}` }}>{t('signIn')}</Link>}
         </div>
       </div>
       {menuOpen && <div className="site-drawer">
         <nav aria-label="Menu">
-          {links.map(([to, label]) => <Fragment key={to}>
-            <Link to={to}>{label}</Link>
-            {to === '/shop' && <CategoriesAccordion active={activeCategory} menu={categoryMenu} />}
-          </Fragment>)}
-          <Link to="/orders">{t('orders')}</Link>
+          {links.map(([to, label]) => <Link key={to} to={to}>{label}</Link>)}
+          <CategoriesAccordion active={activeCategory} menu={categoryMenu} />
+          <h4>Explore</h4>
+          {explore.map(([to, label]) => <Link key={to} to={to}>{label}</Link>)}
+          <h4>Your shopping</h4>
+          {!user?.isStaff && <Link to="/orders">{t('orders')}{isBuyer && orderCount.open > 0 && <em className="site-count">{orderCount.open}</em>}</Link>}
           {user && <Link to="/account/returns">Returns</Link>}
-          {user && <Link to={accountPath}>{dashboard ? 'Dashboard' : 'My account'}</Link>}
-          {user && <button type="button" onClick={() => { logout(); navigate('/'); }}>Sign out</button>}
         </nav>
       </div>}
     </header>
@@ -149,7 +155,7 @@ export default function Storefront({ children }) {
         <div className="site-footer-bottom">
           <small>© {new Date().getFullYear()} Ikiguzi. All rights reserved.</small>
           <small className="site-footer-pay">MTN Mobile Money and Airtel Money</small>
-          {user && <button type="button" className="link-btn" onClick={() => { logout(); navigate('/'); }}>Sign out</button>}
+          {user && <button type="button" className="link-btn" onClick={signOut}>Sign out</button>}
         </div>
       </div>
     </footer>

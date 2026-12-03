@@ -35,8 +35,8 @@ function CustomerDrawer({ customerKey, onClose }) {
   const message = async () => {
     setMessaging(true);
     try {
-      await conversationsApi.create({ recipientId: data.customer.id });
-      navigate('/vendor/messages');
+      const res = await conversationsApi.create({ recipientId: data.customer.id });
+      navigate('/vendor/messages', { state: { conversationId: res.conversation.id } });
     } catch (e) { setError(extractErrorMessage(e)); setMessaging(false); }
   };
 

@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import Icon from './Icon';
+import AccountPanel from './account/AccountPanel';
+import UserAvatar from './UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { navForRole, mobilePrimaryByRole } from '../data/navItems';
+import { PORTAL_PROFILE } from '../data/accountMenu';
+import useMediaQuery from '../lib/useMediaQuery';
+import useOrderCount from '../lib/useOrderCount';
+import useSignOut from '../lib/useSignOut';
 
 // Public (storefront) bottom nav, exactly 5 items, no "More" needed.
 const PUBLIC_ITEMS = [
@@ -13,55 +19,27 @@ const PUBLIC_ITEMS = [
 ];
 
 const DASH_PREFIXES = ['/admin', '/vendor', '/supplier', '/affiliate', '/delivery'];
-// Account settings per role (same as PORTAL_PROFILE in pages/Profile.jsx).
-const ACCOUNT_PATH = { vendor: '/vendor/profile', super_admin: '/admin/profile', supplier: '/supplier/profile', affiliate: '/affiliate/profile', delivery: '/delivery/profile' };
-// A signed-in shopper's "Account" sheet.
-const BUYER_ACCOUNT = [
-  ['/profile', 'My account', 'user'],
-  ['/orders', 'Orders', 'box'],
-  ['/account/returns', 'Returns', 'receipt'],
-  ['/buyer/notifications', 'Notifications', 'bell'],
-];
+// The bar exists only on phone-sized screens. It is decided in JavaScript, not
+// CSS, so a wide screen never has the "More" sheet's links in the page at all.
 const MOBILE_BREAKPOINT = '(max-width: 900px)';
 
-/**
- * True mobile-viewport gate. The bottom nav (and its "More" sheet, which
- * contains a link for every remaining nav item) must NEVER exist in the DOM
- * on a desktop-width viewport, relying on CSS alone to hide it is fragile
- * (stale bundles, specificity edge cases, browser quirks), so this hook
- * decides whether to render anything at all, in JavaScript, before the
- * component ever touches the DOM.
- */
-function useIsMobileViewport() {
-  const [isMobile, setIsMobile] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia(MOBILE_BREAKPOINT).matches,
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const mql = window.matchMedia(MOBILE_BREAKPOINT);
-    const onChange = (e) => setIsMobile(e.matches);
-    setIsMobile(mql.matches);
-    if (mql.addEventListener) mql.addEventListener('change', onChange);
-    else mql.addListener(onChange); // Safari <14 fallback
-    return () => {
-      if (mql.removeEventListener) mql.removeEventListener('change', onChange);
-      else mql.removeListener(onChange);
-    };
-  }, []);
-
-  return isMobile;
-}
-
 export default function MobileBottomNav() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const loc = useLocation();
-  const navigate = useNavigate();
-  const isMobile = useIsMobileViewport();
+  const signOutNow = useSignOut();
+  const isMobile = useMediaQuery(MOBILE_BREAKPOINT);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Counted only while the shop's account sheet is open (the header has its own).
+  const orderCount = useOrderCount(sheetOpen && Boolean(user) && !PORTAL_PROFILE[user?.role]);
 
   // Close the "More" sheet on every navigation.
   useEffect(() => { setSheetOpen(false); }, [loc.pathname]);
+  useEffect(() => {
+    if (!sheetOpen) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setSheetOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [sheetOpen]);
 
   // Hard gate: on a desktop-width viewport this component renders nothing at
   // all, not even hidden-via-CSS markup, so a wide viewport can never show
@@ -84,9 +62,9 @@ export default function MobileBottomNav() {
     overflow = all.filter((i) => !primaryHrefs.includes(i[0]));
     brandLabel = 'More tools';
   } else if (user) {
-    // Signed in: the fifth tab opens the account sheet (with sign out).
+    // Signed in on the shop: the fifth tab opens the same account menu as the header avatar.
     primary = PUBLIC_ITEMS;
-    overflow = ACCOUNT_PATH[role] ? [[ACCOUNT_PATH[role].replace(/\/profile$/, '') || '/', 'Dashboard', 'grid'], ...BUYER_ACCOUNT.slice(1, 2)] : BUYER_ACCOUNT;
+    overflow = [];
     brandLabel = 'Account';
   } else {
     primary = [...PUBLIC_ITEMS, ['/login', 'Sign in', 'user']];
@@ -96,8 +74,9 @@ export default function MobileBottomNav() {
 
   // Every signed-in person can reach their account and sign out from the sheet.
   const hasMore = overflow.length > 0 || Boolean(user);
-  const accountHref = ACCOUNT_PATH[role] || '/profile';
-  const signOut = () => { setSheetOpen(false); logout(); navigate('/'); };
+  const accountHref = PORTAL_PROFILE[role] || '/profile';
+  const shopAccount = Boolean(user) && !inDashboard;
+  const signOut = () => { setSheetOpen(false); signOutNow(); };
   const isActive = (href) => loc.pathname === href;
 
   return (
@@ -132,12 +111,13 @@ export default function MobileBottomNav() {
             className={'mbn-backdrop' + (sheetOpen ? ' open' : '')}
             onClick={() => setSheetOpen(false)}
           />
-          <div className={'mbn-sheet' + (sheetOpen ? ' open' : '')} role="dialog" aria-label={brandLabel}>
+          <div className={'mbn-sheet' + (sheetOpen ? ' open' : '') + (shopAccount ? ' is-account' : '')} role="dialog" aria-label={brandLabel}>
             <div className="mbn-sheet-handle" />
+            {shopAccount ? <AccountPanel openOrders={orderCount.open} onNavigate={() => setSheetOpen(false)} /> : <>
             {user && (
               <div className="mbn-account">
                 <Link to={accountHref} className="mbn-account-who" onClick={() => setSheetOpen(false)}>
-                  <span className="mbn-account-avatar">{(user.fullName || user.name || user.email || '?')[0]?.toUpperCase()}</span>
+                  <UserAvatar user={user} size={40} />
                   <span>
                     <b>{user.fullName || user.name || 'My account'}</b>
                     <small>Account settings</small>
@@ -163,6 +143,7 @@ export default function MobileBottomNav() {
                 </Link>
               ))}
             </div>
+            </>}
           </div>
         </>
       )}

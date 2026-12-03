@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import Icon from "./Icon";
 import Pagination from "./Pagination";
 import useUrlQuery from "./useUrlQuery";
 
@@ -15,14 +16,15 @@ const plainValue = (row,col) => {
   return String(value);
 };
 
-export default function SmartTable({ columns, rows=[], rowKey, pageSize=6, searchPlaceholder="Search…", empty="No records found.", actions, enableTools=true, exportName="mvec-records" }) {
+// The one table of the dashboards: search, filter, CSV, pagination, empty and
+// loading states. On phones each row becomes a labelled card (dashboard.css).
+export default function SmartTable({ columns, rows=[], rowKey, pageSize=6, searchPlaceholder="Search…", empty="No records found.", actions, enableTools=true, exportName="mvec-records", loading=false }) {
   const [q,setQ]=useState("");
   const [page,setPage]=useState(1);
   useUrlQuery(v=>{setQ(v);setPage(1)});
   const filterKey=useMemo(()=>FILTER_KEYS.find(key=>rows.some(row=>row?.[key]!==undefined && row?.[key]!==null && String(row[key]).trim()!=="")),[rows]);
   const filterOptions=useMemo(()=>filterKey?[...new Set(rows.map(row=>String(row?.[filterKey]??"")).filter(Boolean))].sort():[],[rows,filterKey]);
   const [filterValue,setFilterValue]=useState("");
-  const [filterOpen,setFilterOpen]=useState(false);
   const filtered=useMemo(()=>rows.filter(row=>{
     const matchesSearch=JSON.stringify(row).toLowerCase().includes(q.toLowerCase());
     const matchesFilter=!filterValue || !filterKey || String(row?.[filterKey]??"")===filterValue;
@@ -39,19 +41,24 @@ export default function SmartTable({ columns, rows=[], rowKey, pageSize=6, searc
     const url=URL.createObjectURL(blob); const a=document.createElement("a");
     a.href=url; a.download=`${exportName}-${new Date().toISOString().slice(0,10)}.csv`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
   };
+  const narrowed=Boolean(q||filterValue);
+  const clear=()=>{setQ("");setFilterValue("");setPage(1)};
+  const span=columns.length+(actions?1:0);
   return <>
     {enableTools&&<div className="smart-table-tools">
-      <div className="dash-filter"><span aria-hidden="true">⌕</span><input value={q} onChange={changeSearch} placeholder={searchPlaceholder}/></div>
-      {filterOpen&&filterKey&&<select className="table-filter-select" value={filterValue} onChange={e=>{setFilterValue(e.target.value);setPage(1)}} aria-label={`Filter by ${labelFor(filterKey)}`}><option value="">All {labelFor(filterKey)}</option>{filterOptions.map(v=><option key={v} value={v}>{v}</option>)}</select>}
-      <button type="button" className="filter-btn table-filter-toggle" onClick={()=>setFilterOpen(v=>!v)} aria-expanded={filterOpen}>Filter{filterValue?` · ${filterValue}`:""}</button><button type="button" className="filter-btn table-export-btn" onClick={exportCsv}>Export CSV</button>
+      <div className="dash-filter"><Icon name="search" size={16}/><input value={q} onChange={changeSearch} placeholder={searchPlaceholder} aria-label={searchPlaceholder}/></div>
+      {filterKey&&<select className="table-filter-select" value={filterValue} onChange={e=>{setFilterValue(e.target.value);setPage(1)}} aria-label={`Filter by ${labelFor(filterKey)}`}><option value="">All {labelFor(filterKey).toLowerCase()}</option>{filterOptions.map(v=><option key={v} value={v}>{v}</option>)}</select>}
+      <button type="button" className="filter-btn table-export-btn" onClick={exportCsv} disabled={!filtered.length}>Export CSV</button>
       <span className="table-count">{filtered.length} {filtered.length === 1 ? "record" : "records"}</span>
     </div>}
     <div className="table-scroll">
-      <table className="smart-table">
+      <table className="smart-table is-stackable" aria-busy={loading}>
         <colgroup>{columns.map(c=><col key={c.key||c} />)}{actions&&<col />}</colgroup>
         <thead><tr>{columns.map(c=><th key={c.key||c}>{headerOf(c)}</th>)}{actions&&<th>Actions</th>}</tr></thead>
         <tbody>
-          {shown.length ? shown.map((row,index)=><tr key={rowKey?rowKey(row,index):index}>{columns.map(c=><td key={c.key||c}>{c.render?c.render(row):row[c.key]}</td>)}{actions&&<td className="row-actions">{actions(row)}</td>}</tr>) : <tr><td className="table-empty" colSpan={columns.length+(actions?1:0)}>{empty}</td></tr>}
+          {loading ? [0,1,2].map(n=><tr key={n} className="table-loading"><td colSpan={span}><span className="dash-skel"/></td></tr>)
+          : shown.length ? shown.map((row,index)=><tr key={rowKey?rowKey(row,index):index}>{columns.map(c=><td key={c.key||c} data-label={headerOf(c)}><div className="cell">{c.render?c.render(row):row[c.key]}</div></td>)}{actions&&<td className="row-actions" data-label="">{actions(row)}</td>}</tr>)
+          : <tr><td className="table-empty" colSpan={span}>{narrowed&&rows.length ? <><span>No records match your search.</span> <button type="button" className="text-btn" onClick={clear}>Clear</button></> : empty}</td></tr>}
         </tbody>
       </table>
     </div>

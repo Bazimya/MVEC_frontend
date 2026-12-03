@@ -1,7 +1,8 @@
 // Account settings for every role, shown inside the user's own portal (seller,
 // admin, supplier, affiliate, delivery) or the storefront for buyers:
 // profile & photo, sign-in & security, delivery addresses, preferences.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -11,7 +12,9 @@ import { extractErrorMessage } from '../../API/client';
 import { RWANDA_LOCATIONS, PROVINCES } from '../../data/rwandaLocations';
 import { STAFF_ROLE_LABEL } from '../../data/staffAccess';
 import { PageHead, FormModal, StatusPill, dateDMY, useNotice } from '../seller/shared';
-import { resolveImageUrl } from '../../utils/imageUrl';
+import ProfileHeader from '../../components/account/ProfileHeader';
+import RoleDetails from '../../components/account/RoleDetails';
+import { staffCan } from '../../data/staffAccess';
 
 const ROLE_LABEL = { buyer: 'Buyer', vendor: 'Seller', supplier: 'Supplier', affiliate: 'Affiliate', super_admin: 'Super admin', developer: 'Developer', delivery: 'Delivery partner' };
 const ADDRESS_TYPES = [['HOME', 'Home'], ['OFFICE', 'Office'], ['PARENTS', 'Family'], ['OTHER', 'Other']];
@@ -25,68 +28,42 @@ const CHANNELS = [['email', 'Email'], ['sms', 'SMS']];
 const LANGUAGES = [['en', 'English'], ['rw', 'Kinyarwanda'], ['fr', 'Français']];
 const TABS = [['profile', 'Profile', 'user'], ['security', 'Sign-in & security', 'shield'], ['addresses', 'Addresses', 'home'], ['preferences', 'Preferences', 'settings']];
 
-const initials = name => String(name || 'M').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
-
-export default function AccountSettings({ eyebrow = 'MY ACCOUNT' }) {
+export default function AccountSettings({ eyebrow = 'MY ACCOUNT', tabs, title = 'Account settings', desc = 'Your profile, sign-in details, addresses and preferences. Changes save here without leaving the page.', appearanceOnly = false }) {
   const { user } = useAuth();
-  const [tab, setTab] = useState(() => (typeof window !== 'undefined' && TABS.some(([k]) => k === window.location.hash.slice(1)) ? window.location.hash.slice(1) : 'profile'));
+  const shown = tabs ? TABS.filter(([k]) => tabs.includes(k)) : TABS;
+  const [tab, setTab] = useState(() => (typeof window !== 'undefined' && shown.some(([k]) => k === window.location.hash.slice(1)) ? window.location.hash.slice(1) : shown[0][0]));
   const notice = useNotice();
+  // A link to #addresses while this page is already open switches the tab too.
+  const { hash, key } = useLocation();
+  useEffect(() => {
+    const wanted = hash.slice(1);
+    if (shown.some(([k]) => k === wanted)) setTab(wanted);
+    else if (!wanted) setTab(shown[0][0]);
+  }, [hash, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = k => { setTab(k); try { window.history.replaceState(null, '', `#${k}`); } catch { /* ignore */ } };
   if (!user) return null;
 
   return <>
-    <PageHead eyebrow={eyebrow} title="Account settings" desc="Your profile, sign-in details, addresses and preferences. Changes save here without leaving the page." />
+    <PageHead eyebrow={eyebrow} title={title} desc={desc} />
     {notice.banner}
+    <ProfileHeader notify={notice}>
+      {['vendor', 'supplier'].includes(user.role) && staffCan(user, `/${user.role}/settings`) && <Link className="gradient-btn" to={`/${user.role}/settings`}><Icon name="edit" size={15} /> Edit business</Link>}
+      {shown.some(([k]) => k === 'security') && tab !== 'security' && <button type="button" className="outline-btn" onClick={() => pick('security')}><Icon name="lock" size={15} /> Password</button>}
+    </ProfileHeader>
     <div className="account-shell">
       <aside className="account-side data-card">
-        <AvatarBlock notice={notice} />
         <nav className="account-tabs" role="tablist" aria-label="Account settings">
-          {TABS.map(([k, label, icon]) => <button type="button" role="tab" key={k} aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => pick(k)}><Icon name={icon} size={16} />{label}</button>)}
+          {shown.map(([k, label, icon]) => <button type="button" role="tab" key={k} aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => pick(k)}><Icon name={icon} size={16} />{label}</button>)}
         </nav>
       </aside>
       <section className="account-main">
-        {tab === 'profile' && <ProfileTab notice={notice} />}
+        {tab === 'profile' && <><RoleDetails /><ProfileTab notice={notice} /></>}
         {tab === 'security' && <SecurityTab notice={notice} />}
         {tab === 'addresses' && <AddressesTab notice={notice} />}
-        {tab === 'preferences' && <PreferencesTab notice={notice} />}
+        {tab === 'preferences' && <PreferencesTab notice={notice} appearanceOnly={appearanceOnly} />}
       </section>
     </div>
   </>;
-}
-
-function AvatarBlock({ notice }) {
-  const { user, updateUser } = useAuth();
-  const input = useRef(null);
-  const [busy, setBusy] = useState(false);
-  const upload = async e => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (file.size > 3 * 1024 * 1024) { notice.fail('Your photo must be 3 MB or smaller.'); return; }
-    setBusy(true);
-    try { const res = await authApi.uploadAvatar(file); updateUser({ avatarUrl: res.avatarUrl }); notice.success(res.message); }
-    catch (err) { notice.fail(err); }
-    finally { setBusy(false); }
-  };
-  const remove = async () => {
-    setBusy(true);
-    try { await authApi.removeAvatar(); updateUser({ avatarUrl: '' }); notice.success('Photo removed.'); }
-    catch (err) { notice.fail(err); }
-    finally { setBusy(false); }
-  };
-  return <div className="account-identity">
-    <button type="button" className="account-avatar" onClick={() => input.current?.click()} disabled={busy} title="Change photo">
-      {user.avatarUrl ? <img src={resolveImageUrl(user.avatarUrl)} alt="" /> : <span>{initials(user.fullName)}</span>}
-      <i><Icon name="edit" size={14} /></i>
-    </button>
-    <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={upload} />
-    <b>{user.fullName}</b>
-    <small>{user.isStaff ? `${STAFF_ROLE_LABEL[user.staffRole] || 'Staff'} · ${user.staffStoreName || 'Store'}` : ROLE_LABEL[user.role] || user.role}</small>
-    <div className="account-avatar-actions">
-      <button type="button" className="link-btn" onClick={() => input.current?.click()} disabled={busy}>{busy ? 'Saving…' : user.avatarUrl ? 'Change photo' : 'Add photo'}</button>
-      {user.avatarUrl && <button type="button" className="link-btn muted" onClick={remove} disabled={busy}>Remove</button>}
-    </div>
-  </div>;
 }
 
 function ProfileTab({ notice }) {
@@ -174,7 +151,9 @@ function SecurityTab({ notice }) {
   };
 
   return <>
-    <form className="data-card account-card" onSubmit={change}>
+    {user.isGuest ? <div className="data-card account-card">
+      <div className="data-card-head"><div><h3>Set a password</h3><span>You checked out as a guest, so no password is set yet.</span></div><Link className="outline-btn" to="/forgot-password">Set a password</Link></div>
+    </div> : <form className="data-card account-card" onSubmit={change}>
       <div className="data-card-head"><div><h3>{first ? 'Set a password' : 'Change password'}</h3><span>{first ? 'You sign in with Google. Add a password to also sign in with your email or phone.' : user.lastPasswordChangeAt ? `Last changed ${dateDMY(user.lastPasswordChangeAt)}` : 'Use a password you don\'t use anywhere else'}</span></div></div>
       {error && <div className="form-error">{error}</div>}
       <div className="seller-form-grid">
@@ -186,7 +165,7 @@ function SecurityTab({ notice }) {
       </div>
       <div className="account-actions"><button type="submit" className="gradient-btn" disabled={busy === 'password'}>{busy === 'password' ? 'Saving…' : first ? 'Set password' : 'Update password'}</button></div>
       {!first && <p className="tiny">Changing your password signs you out on your other devices.</p>}
-    </form>
+    </form>}
 
     <div className="data-card account-card">
       <div className="data-card-head"><div><h3>Sessions</h3><span>Lost a phone or used a shared computer?</span></div></div>
@@ -268,7 +247,7 @@ function AddressModal({ user, address, onClose, onSaved }) {
     }} />;
 }
 
-function PreferencesTab({ notice }) {
+function PreferencesTab({ notice, appearanceOnly }) {
   const { user, updateUser } = useAuth();
   const { theme, setTheme } = useTheme();
   const prefs = user.preferences || { notifications: { orders: true, payouts: true, messages: true, marketing: false, email: true, sms: true }, language: 'en', theme: 'light' };
@@ -284,7 +263,7 @@ function PreferencesTab({ notice }) {
   };
 
   return <>
-    <div className="data-card account-card">
+    {!appearanceOnly && <div className="data-card account-card">
       <div className="data-card-head"><div><h3>Notifications</h3><span>What Ikiguzi tells you about. Important security and account messages are always sent.</span></div></div>
       {NOTIFY.map(([k, label, help]) => <label className="account-toggle" key={k}>
         <span><b>{label}</b><small>{help}</small></span>
@@ -293,16 +272,16 @@ function PreferencesTab({ notice }) {
       <div className="account-channels"><span className="tiny">Also send by</span>
         {CHANNELS.map(([k, label]) => <label key={k}><input type="checkbox" checked={prefs.notifications?.[k] !== false} disabled={busy} onChange={e => save({ notifications: { [k]: e.target.checked } })} /> {label}</label>)}
       </div>
-    </div>
+    </div>}
     <div className="data-card account-card">
       <div className="data-card-head"><div><h3>Display</h3><span>Saved to your account</span></div></div>
       <div className="seller-form-grid">
         <label className="field half"><span>Appearance</span>
           <select value={theme} onChange={e => { setTheme(e.target.value); save({ theme: e.target.value }, 'Appearance saved.'); }}><option value="light">Light</option><option value="dark">Dark</option></select>
         </label>
-        <label className="field half"><span>Language</span>
+        {!appearanceOnly && <label className="field half"><span>Language</span>
           <select value={prefs.language || 'en'} onChange={e => save({ language: e.target.value }, 'Language saved.')}>{LANGUAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        </label>
+        </label>}
       </div>
     </div>
   </>;

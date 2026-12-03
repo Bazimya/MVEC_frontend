@@ -201,7 +201,6 @@ function GenericAdminTable({ title, subtitle, type }) {
           <div><h3>{title}</h3><span>{countLabel(meta.total, "record")}</span></div>
           {type === "users" && <label className="field"><span>Filter by role</span><select value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setPage(1); }}><option value="">All roles</option><option value="buyer">Buyers</option><option value="vendor">Vendors</option><option value="affiliate">Affiliates</option><option value="supplier">Suppliers</option><option value="super_admin">Administrators</option><option value="delivery">Couriers</option><option value="developer">Developers</option></select></label>}
         </div>
-        <span className="muted">Marketplace records from the database</span>
         {loading && <div className="empty-state"><h3>Loading…</h3></div>}
         {!loading && error && <div className="empty-state"><h3>Couldn't load {title.toLowerCase()}</h3><p>{error}</p></div>}
         {!loading && !error && <SmartTable columns={columns} rows={rows} rowKey={(r, i) => r.id || r.email || r.name || i} searchPlaceholder={`Search ${title.toLowerCase()}…`} exportName={`admin-${type}`} actions={item => <>

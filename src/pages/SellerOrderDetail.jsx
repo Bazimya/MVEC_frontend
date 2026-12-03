@@ -27,6 +27,7 @@ export default function SellerOrderDetail() {
   const [error, setError] = useState('');
   const [updating, setUpdating] = useState(false);
   const [vehicle, setVehicle] = useState('BICYCLE');
+  const [handing, setHanding] = useState(false);
 
   const load = useCallback(() => ordersApi.getById(id)
     .then(res => setOrder(res.order))
@@ -81,6 +82,18 @@ export default function SellerOrderDetail() {
       {error && <div className="form-error">{error}</div>}
       {done && <div className="form-alert success">{done}</div>}
       {!['DELIVERED', 'CANCELLED'].includes(order.orderStatus) && <LiveTracking orderId={id} viewer={isAdmin ? "admin" : "seller"} onChanged={load} />}
+      {order.deliveredBy?.label && <p className="tiny"><b>Delivery:</b> {order.deliveredBy.label}</p>}
+      {order.deliveryNote && <div className="form-alert" role="note"><b>Delivered by the seller.</b> {order.deliveryNote}
+        {!isAdmin && order.canUseIkiguziDelivery && <div className="row-actions" style={{ marginTop: 8 }}>
+          <button type="button" className="gradient-btn" disabled={handing} onClick={async () => {
+            if (!window.confirm('Let Ikiguzi delivery workers deliver this order instead of you?\n\nThe delivery fee the buyer paid becomes the delivery worker\u2019s pay. This is recorded on the order.')) return;
+            setHanding(true); setError(''); setDone('');
+            try { const res = await ordersApi.useIkiguziDelivery(order._id || order.id); setDone(res.message); await load(); }
+            catch (err) { setError(extractErrorMessage(err)); }
+            finally { setHanding(false); }
+          }}>{handing ? 'Handing over…' : 'Let Ikiguzi delivery workers deliver this order'}</button>
+        </div>}
+      </div>}
       <div className="detail-grid">
         <section className="data-card">
           <div className="data-card-head"><div><h3>{isAdmin ? 'Order items' : 'Your items'}</h3><span>{items.length} item{items.length === 1 ? '' : 's'}</span></div><StatusPill value={order.orderStatus} /></div>

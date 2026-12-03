@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import DashboardLayout from '../components/DashboardLayout';
 import Icon from '../components/Icon';
 import Pagination from '../components/Pagination';
@@ -11,16 +11,14 @@ import { productsApi } from '../API/products';
 import { categoriesApi } from '../API/categories';
 import { uploadsApi } from '../API/uploads';
 import { storesApi } from '../API/stores';
-import { ordersApi } from '../API/orders';
 import { extractErrorMessage } from '../API/client';
 import { clearCatalogCache } from '../services/catalogApi';
 import RestrictedOverview from '../components/dashboard/RestrictedOverview';
 import ReturnsBoard from '../components/returns/ReturnsBoard';
 const SellerReturns = () => <ReturnsBoard />;
 import ProductImage from '../components/ProductImage';
-import { useAuth } from '../context/AuthContext';
-import { STAFF_ROLE_LABEL } from '../data/staffAccess';
-import { money, matches, personName, StatusPill, FormModal } from './seller/shared';
+import { money, matches, FormModal } from './seller/shared';
+import SellerOverview from './seller/Overview';
 import StorePage from './seller/StorePage';
 import SettingsPage from './seller/SettingsPage';
 import TeamPage from './seller/TeamPage';
@@ -35,48 +33,6 @@ import InventoryPage from './seller/InventoryPage';
 import OrdersPage from './seller/OrdersPage';
 import BulkUpload from './seller/BulkUpload';
 import { SubscriptionPage } from './seller/GrowthPages';
-
-function Metric({label,value,icon,sub}){return <div className="metric"><div className="metric-icon"><Icon name={icon}/></div><div><span>{label}</span><strong>{value}</strong><small>{sub}</small></div></div>}
-
-const greeting=()=>{const h=new Date().getHours();return h<12?'Good morning':h<18?'Good afternoon':'Good evening';};
-
-function SellerOverview(){
-  const {user}=useAuth();
-  const [products,setProducts]=useState([]);
-  const [orders,setOrders]=useState([]);
-  const [loading,setLoading]=useState(true);
-
-  useEffect(()=>{
-    let alive=true;
-    Promise.allSettled([productsApi.getVendorProducts(), ordersApi.getVendorOrders()]).then(([pRes,oRes])=>{
-      if(!alive) return;
-      if(pRes.status==='fulfilled') setProducts(pRes.value.products||[]);
-      if(oRes.status==='fulfilled') setOrders((oRes.value.orders||[]).slice(0,5));
-    }).finally(()=>alive&&setLoading(false));
-    return ()=>{alive=false};
-  },[]);
-
-  const lowStock=products.filter(p=>Number(p.stockQuantity)<=Number(p.lowStockThreshold||5));
-
-  return <>
-    <div className="dash-page-head"><div><span className="eyebrow">SELLER PLATFORM</span><h1>{greeting()}, {user?.fullName?.split(' ')[0]||'Seller'}</h1><p>{user?.isStaff?`You're working in ${user.staffStoreName||'the store'} as ${STAFF_ROLE_LABEL[user.staffRole]||'staff'}. Menus show what your role can access.`:'Everything you need to operate your Ikiguzi store.'}</p></div></div>
-    <div className="metric-grid">
-      <Metric label="Products" value={loading?'...':products.length} icon="box" sub="Published catalog"/>
-      <Metric label="Low-stock items" value={loading?'...':lowStock.length} icon="bell" sub="Needs attention"/>
-      <Metric label="Recent orders" value={loading?'...':orders.length} icon="cart" sub="Latest activity"/>
-    </div>
-    <div className="dash-grid">
-      <div className="data-card"><div className="data-card-head"><div><h3>Inventory alerts</h3><span>Reorder soon</span></div><Link to="/vendor/inventory">View all</Link></div>
-        {!loading && lowStock.length===0 && <p className="tiny">No low-stock items right now.</p>}
-        {lowStock.slice(0,6).map(p=><div className="activity-row" key={p.id}><div><b>{p.name}</b><small>{p.stockQuantity} units remaining</small></div><em className="status warning">Low stock</em></div>)}
-      </div>
-      <div className="data-card"><div className="data-card-head"><div><h3>Recent orders</h3><span>Latest customer activity</span></div><Link to="/vendor/orders">View all</Link></div>
-        {!loading && orders.length===0 && <p className="tiny">No orders yet.</p>}
-        {orders.map(o=><Link className="activity-row" to={`/vendor/orders/${o._id}`} key={o._id}><div><b>{o.orderNumber}</b><small>{personName(o.user)}</small></div><div><strong>{money(o.vendorSubtotal)}</strong><StatusPill value={o.orderStatus}/></div></Link>)}
-      </div>
-    </div>
-  </>;
-}
 
 // Sale price for a discount given as a percentage or a fixed RWF amount.
 // Mirrors the backend calculation in models/Product.js.

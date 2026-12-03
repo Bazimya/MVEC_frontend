@@ -19,6 +19,9 @@ export const storesApi = {
     client.put("/stores/mine", payload).then((r) => r.data),
   updateById: (id, payload) =>
     client.put(`/stores/mine/${id}`, payload).then((r) => r.data),
+  // Who delivers this store's orders: true = Ikiguzi delivery workers, false = the seller.
+  setDelivery: (id, ikiguziDelivery) =>
+    client.put(`/stores/mine/${id}/delivery`, { ikiguziDelivery }).then((r) => r.data),
   setPrimary: (id) =>
     client.patch(`/stores/mine/${id}/primary`).then((r) => r.data),
   remove: (id) =>
