@@ -126,7 +126,9 @@ export default function ProductDetails() {
         )}
       </div>
       <div className="detail-copy">
-        {p.category && <small>{p.category}</small>}
+        {p.categoryPath.length > 0
+          ? <nav className="detail-path" aria-label="Category">{p.categoryPath.map((c, i) => <span key={c.id}>{i > 0 && ' › '}<Link to={`/shop?category=${encodeURIComponent(c.slug)}`}>{c.name}</Link></span>)}</nav>
+          : p.category && <small>{p.category}</small>}
         <h1>{p.name}</h1>
         <div className="rating large">★ {ratingLabel(p.rating)} <span>{reviews.length} review{reviews.length === 1 ? '' : 's'}</span></div>
         <DealTag deal={p.deal} />
@@ -152,6 +154,11 @@ export default function ProductDetails() {
             {longDescription && <button type="button" className="text-btn" onClick={() => setDescOpen((v) => !v)}>{descOpen ? 'Show less' : 'Read more'}</button>}
           </div>
         )}
+        {/* Kept short on purpose: specifications stay folded until asked for. */}
+        {p.specifications.length > 0 && <details className="detail-specs">
+          <summary>Specifications ({p.specifications.length})</summary>
+          <dl>{p.specifications.map((x) => <div key={x.slug}><dt>{x.name}</dt><dd>{x.display}</dd></div>)}</dl>
+        </details>}
         <div className="vendor-line"><div className="vendor-avatar" aria-hidden="true">{(p.vendor || 'M')[0]}</div><div><small>Sold by</small><span>{p.vendor}</span>{p.bulkSeller && <span className="bulk-flag">Supplier · sells in bulk</span>}<SellerBadges badges={verified} /></div></div>
       </div>
     </section>

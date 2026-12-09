@@ -20,6 +20,7 @@ const Login = lazy(() => import("./pages/Login"));
 const Signup = lazy(() => import("./pages/Signup"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const Shop = lazy(() => import("./pages/Shop"));
+const Compare = lazy(() => import("./pages/Compare"));
 const ProductDetails = lazy(() => import("./pages/ProductDetails"));
 const Cart = lazy(() => import("./pages/Cart"));
 const Wishlist = lazy(() => import("./pages/Wishlist"));
@@ -86,6 +87,7 @@ export default function App() {
       <Route path="/signup" element={<Signup />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/shop" element={<Shop />} />
+      <Route path="/compare" element={<Compare />} />
       <Route path="/deals" element={<Deals />} />
       <Route path="/advertise" element={<Advertise />} />
       <Route path="/product/:id" element={<ProductDetails />} />

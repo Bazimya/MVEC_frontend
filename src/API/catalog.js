@@ -8,6 +8,7 @@ export const catalogApi = {
   // Categories
   tree: () => client.get("/categories", { params: { tree: "true" } }).then(data),
   search: (q) => client.get("/categories/search", { params: { q } }).then(data),
+  filters: (idOrSlug) => client.get(`/categories/${idOrSlug}/filters`).then(data),
   template: (idOrSlug) => client.get(`/categories/${idOrSlug}/template`).then(data),
   adminTree: () => client.get("/categories/admin/tree").then(data),
   health: () => client.get("/categories/admin/health").then(data),
