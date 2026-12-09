@@ -17,7 +17,7 @@ import { wholesaleApi } from "../API/wholesale";
 import { extractErrorMessage } from "../API/client";
 import { useAuth } from "../context/AuthContext";
 import AutoPayoutCard from "../components/AutoPayoutCard";
-import AddTeamMemberModal from "../components/team/AddTeamMemberModal";
+import { FormModal, StatusPill, Loading } from "./seller/shared";
 import SupplierInventory from "./SupplierInventory";
 import SupplierProducts from "./SupplierProducts";
 import StorePage from "./seller/StorePage";
@@ -120,7 +120,183 @@ function PayoutForm({ available, onDone }) {
 
 function Payments() { const { user } = useAuth(); const [notice, setNotice] = useState(""); const [tick, setTick] = useState(0); return <Remote deps={[tick]} load={async () => { const [summary, payouts] = await Promise.all([suppliersApi.getFinanceSummary(), suppliersApi.getPayouts()]); return { summary: summary.summary || {}, payouts: payouts.payouts || [] }; }}>{({ summary, payouts }) => <><Header eyebrow="PAYMENTS" title="Payments" description="Your balance, and payouts to mobile money or your bank."/>{notice && <div className="form-alert success" role="status">{notice}</div>}<div className="metric-grid"><Metric icon="wallet" label="Available to withdraw" value={money(summary.availablePayout)} sub="Released after vendors confirm receipt"/><Metric icon="chart" label="Payouts in progress" value={money(summary.pendingPayouts)} sub="Requested, not sent yet"/><Metric icon="box" label="Released this period" value={money(summary.releasedThisPeriod)} sub="Orders vendors confirmed"/></div><AutoPayoutCard defaultName={user?.businessName || user?.Fullname || ""} defaultPhone={user?.phone || ""} onSaved={() => setTick(t => t + 1)}/><div className="data-card"><div className="data-card-head"><div><h3>Request a payout</h3><span>Ikiguzi sends it and you get a notification at each step.</span></div></div><PayoutForm available={Number(summary.availablePayout) || 0} onDone={text => { setNotice(text); setTick(t => t + 1); }}/></div><div className="data-card"><div className="data-card-head"><div><h3>Payout history</h3></div></div><SmartTable columns={[{ key: "payoutNumber", label: "Reference", render: r => r.payoutNumber || r._id }, { key: "amount", label: "Amount", render: r => money(r.amount) }, { key: "method", label: "To", render: r => `${PAYOUT_METHODS[r.method] || r.method} · ${r.destination || ""}` }, { key: "status", label: "Status", render: r => <span className={`status ${r.status === "PAID" ? "active" : ["REJECTED", "FAILED"].includes(r.status) ? "danger" : "pending"}`}>{PAYOUT_STATUS[r.status] || r.status}</span> }, { key: "requestedAt", label: "Requested", render: r => date(r.requestedAt) }]} rows={payouts} rowKey={r => r._id} searchPlaceholder="Search payouts…" empty="No payouts yet."/>{payouts.some(p => p.rejectionReason) && <p className="tiny">Declined: {payouts.filter(p => p.rejectionReason).map(p => `${p.payoutNumber}: ${p.rejectionReason}`).join(" · ")}</p>}</div></>}</Remote>; }
 function Reports() { return <Remote load={async () => { const [summary, analytics, ledger] = await Promise.all([suppliersApi.getFinanceSummary(), suppliersApi.getAnalytics({ range: "30d" }), suppliersApi.getFinanceLedger()]); return { summary: summary.summary || {}, analytics: analytics.analytics || {}, ledger: ledger.entries || [] }; }}>{({ summary, analytics, ledger }) => <><Header eyebrow="REPORTS" title="Reports" description="Every payment, release and payout on your account. Export it for your bookkeeping."/><div className="data-card"><SmartTable columns={[{ key: "description", label: "Record" }, { key: "kind", label: "Type", render: r => label(r.kind) }, { key: "amount", label: "Amount", render: r => money(r.amount) }, { key: "at", label: "Date", render: r => date(r.at) }]} rows={ledger} rowKey={r => r._id} searchPlaceholder="Search records…" empty="No payments or payouts yet." exportName="mvec-supplier-report"/><p className="tiny">Last 30 days: {money(analytics.grossSales)} in sales · All time: {money(summary.grossSales)}</p></div></>}</Remote>; }
-function Team() { const [members,setMembers]=useState([]); const [loading,setLoading]=useState(true); const [error,setError]=useState(""); const [notice,setNotice]=useState(""); const [editing,setEditing]=useState(null); const load=()=>{setLoading(true);return suppliersApi.getTeam().then(data=>setMembers(data.members||[])).catch(e=>setError(extractErrorMessage(e))).finally(()=>setLoading(false));}; useEffect(()=>{load();},[]); const save=async form=>{setError(""); const payload={fullName:form.name,phone:form.phone,email:form.email,password:form.password,role:form.role}; if(form.id){await suppliersApi.updateTeamMember(form.id,{...payload,status:form.status});setNotice("Team member updated.");}else{await suppliersApi.addTeamMember(payload);setNotice("Team member added.");}setEditing(null);await load();}; const remove=async row=>{if(!window.confirm(`Remove ${row.fullName||"this team member"}?`))return;try{await suppliersApi.removeTeamMember(row._id);setNotice("Team member removed.");await load();}catch(e){setError(extractErrorMessage(e));}}; return <><div className="dash-page-head"><div><span className="eyebrow">TEAM / STAFF</span><h1>Team & staff</h1><p>People who help run your supplier account, and what each can do.</p></div><button className="gradient-btn" onClick={()=>setEditing({})}><Icon name="plus"/> Add team member</button></div>{notice&&<div className="form-alert success">{notice}</div>}{error&&<div className="form-error">{error}</div>}<div className="data-card">{loading?<div className="empty-state"><h3>Loading team…</h3></div>:<SmartTable columns={[{ key: "fullName", label: "Member" }, { key: "role", label: "Role", render: r => label(r.role) }, { key: "phone", label: "Phone" }, { key: "status", label: "Status", render: r => <em className={`status ${r.status === "ACTIVE" ? "active" : "warning"}`}>{label(r.status)}</em> }]} rows={members} rowKey={r => r._id} searchPlaceholder="Search team…" empty="No team members yet. Add one to share the work." actions={row=>row.role!=="OWNER"&&<><button className="table-action-btn" onClick={()=>setEditing(row)}>Edit</button><button className="table-action-btn" onClick={()=>remove(row)}>Remove</button></>}/>}</div>{editing&&<AddTeamMemberModal mode="supplier" value={editing} onCancel={()=>setEditing(null)} onSave={save}/>}</>; }
+function Team() {
+  const [data, setData] = useState(null);
+  const [summary, setSummary] = useState(null);
+  const [activity, setActivity] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [tab, setTab] = useState("MEMBERS");
+  const [memberFilter, setMemberFilter] = useState("");
+  const [modal, setModal] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState("");
+
+  const load = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [team, totals] = await Promise.all([suppliersApi.getTeam(), suppliersApi.getTeamSummary()]);
+      setData(team);
+      setSummary(totals.summary || {});
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+    if (tab !== "ACTIVITY") return;
+    let live = true;
+    setActivityLoading(true);
+    suppliersApi.getTeamActivity({ staffId: memberFilter || undefined, limit: 100 })
+      .then(result => live && setActivity(result.activity || []))
+      .catch(err => live && setError(extractErrorMessage(err)))
+      .finally(() => live && setActivityLoading(false));
+    return () => { live = false; };
+  }, [tab, memberFilter]);
+
+  const members = data?.staff || [];
+  const staff = members.filter(member => member.role !== "OWNER");
+  const permissions = data?.permissions || [];
+  const roles = data?.roles || [];
+  const viewer = data?.viewer || { owner: true };
+  const isSelf = row => viewer.staffId && String(viewer.staffId) === String(row._id);
+  const grantable = key => viewer.owner || viewer.permissionsMap?.[key];
+  const roleOptions = roles.filter(role => (role.permissions || []).every(grantable)).map(role => [role.key, role.label || label(role.key)]);
+  const presetOf = key => roles.find(role => role.key === key)?.permissions || [];
+
+  const act = async (row, fn, message) => {
+    setBusyId(row._id);
+    try {
+      const result = await fn();
+      setNotice(result?.message || message);
+      await load();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const ago = value => {
+    if (!value) return "Never";
+    const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60000);
+    if (minutes < 5) return "Online now";
+    if (minutes < 60) return `${minutes} min ago`;
+    if (minutes < 1440) return `${Math.round(minutes / 60)} h ago`;
+    return minutes < 10080 ? `${Math.round(minutes / 1440)} days ago` : date(value);
+  };
+
+  const actions = row => (row.role === "OWNER" || isSelf(row)) ? null : <span className="row-actions">
+    <button type="button" disabled={busyId === row._id} title="Edit access" onClick={() => setModal({ kind: "access", row })}><Icon name="shield" /></button>
+    <button type="button" disabled={busyId === row._id} title="Edit details" onClick={() => setModal({ kind: "details", row })}><Icon name="edit" /></button>
+    <button type="button" disabled={busyId === row._id} title="Set a new password" onClick={() => setModal({ kind: "password", row })}><Icon name="settings" /></button>
+    <button type="button" disabled={busyId === row._id} title={row.active ? "Suspend access" : "Restore access"}
+      onClick={() => (row.active ? window.confirm(`Suspend ${row.name}? They are signed out immediately.`) : true) && act(row, () => suppliersApi.updateTeamMember(row._id, { active: !row.active }), row.active ? "Access suspended." : "Access restored.")}>
+      <Icon name={row.active ? "eye" : "check"} />
+    </button>
+    <button type="button" disabled={busyId === row._id} title="Remove member"
+      onClick={() => window.confirm(`Remove ${row.name} from this supplier account? Their login stops working.`) && act(row, () => suppliersApi.removeTeamMember(row._id), "Team member removed.")}>
+      <Icon name="trash" />
+    </button>
+  </span>;
+
+  const accessField = () => ({
+    name: "access",
+    label: "Access",
+    type: "checkboxes",
+    options: permissions.filter(permission => permission.key !== "canViewDashboard" && grantable(permission.key)).map(permission => [permission.key, permission.label]),
+  });
+  const toMap = list => Object.fromEntries(permissions.map(permission => [permission.key, (list || []).includes(permission.key)]));
+  const row = modal?.row;
+
+  return <>
+    <Header eyebrow="TEAM / STAFF" title="Team / Staff" description="Give employees their own login to this supplier account with only the access they need. Every change they make is logged."
+      action={<button type="button" className="gradient-btn" onClick={() => setModal({ kind: "add" })} disabled={!roleOptions.length}><Icon name="plus" /> Add member</button>} />
+    {notice && <div className="form-alert success" role="status">{notice}</div>}
+    {error && <div className="form-error">{error}</div>}
+    {loading && !data ? <Loading /> : data && <>
+      <div className="metric-grid">
+        <Metric icon="users" label="Team members" value={summary?.total || 0} sub="Not counting you" />
+        <Metric icon="check" label="Active" value={summary?.active || 0} sub="Can sign in" />
+        <Metric icon="shield" label="Suspended" value={summary?.suspended || 0} sub="Access paused" />
+        <Metric icon="eye" label="Active this week" value={summary?.activeThisWeek || 0} sub="Signed in during the last 7 days" />
+      </div>
+      <div className="data-card">
+        <div className="seller-view-tabs" role="tablist" aria-label="Team">
+          <button type="button" role="tab" aria-selected={tab === "MEMBERS"} className={tab === "MEMBERS" ? "active" : ""} onClick={() => setTab("MEMBERS")}>Members <small>{members.length}</small></button>
+          <button type="button" role="tab" aria-selected={tab === "ACTIVITY"} className={tab === "ACTIVITY" ? "active" : ""} onClick={() => setTab("ACTIVITY")}>Activity</button>
+        </div>
+        {tab === "MEMBERS" && <SmartTable
+          columns={[
+            { key: "name", label: "Member", render: r => <div><b>{r.name || r.fullName}</b>{isSelf(r) && <small className="tiny"> (you)</small>}<small className="tiny seller-block">{[r.email, r.phone].filter(Boolean).join(" · ")}</small></div> },
+            { key: "email", label: "Email", render: r => r.email || "—" },
+            { key: "phone", label: "Phone", render: r => r.phone || "—" },
+            { key: "role", label: "Role", render: r => r.role === "OWNER" || isSelf(r) ? <b>{r.role === "OWNER" ? "Owner" : r.role}</b> :
+              <select className="inline-table-input" value={r.role} disabled={busyId === r._id} onChange={e => act(r, () => suppliersApi.updateTeamMember(r._id, { role: e.target.value }), "Role updated.")}>
+                {(roleOptions.some(([key]) => key === r.role) ? roleOptions : [[r.role, label(r.role)], ...roleOptions]).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+              </select> },
+            { key: "permissions", label: "Access", render: r => r.role === "OWNER" ? <span className="tiny">Everything</span> :
+              <div className="team-access">{permissions.filter(permission => r.permissionsMap?.[permission.key]).map(permission => <span key={permission.key} title={permission.label}>{permission.label.split(/[,&]/)[0].trim()}</span>)}{r.customized && <em>custom</em>}</div> },
+            { key: "lastActiveAt", label: "Last active", render: r => r.role === "OWNER" ? "—" : <span className={ago(r.lastActiveAt) === "Online now" ? "team-online" : "tiny"}>{ago(r.lastActiveAt)}</span> },
+            { key: "status", label: "Status", render: r => <StatusPill value={r.status || (r.active ? "ACTIVE" : "SUSPENDED")} /> },
+          ]}
+          rows={members} rowKey={r => r._id} actions={actions} searchPlaceholder="Search team…" exportName="mvec-supplier-team" empty="No team members yet." loading={loading} />}
+        {tab === "ACTIVITY" && <>
+          <div className="smart-table-tools">
+            <select className="table-filter-select" value={memberFilter} onChange={e => setMemberFilter(e.target.value)} aria-label="Team member">
+              <option value="">All team members</option>
+              {staff.map(member => <option key={member._id} value={member._id}>{member.name || member.fullName}</option>)}
+            </select>
+          </div>
+          {activityLoading && <Loading />}
+          {!activityLoading && activity.length === 0 && <p className="tiny">No changes by supplier team members yet. Product, stock, order, store and account changes show up here.</p>}
+          {activity.map(item => <div className="activity-row" key={item.id}>
+            <div><b>{item.action}</b>{item.detail && <small>{item.detail}</small>}<small>{item.name}{item.path ? ` · ${item.path.replace(/^\/api/, "")}` : ""}</small></div>
+            <small className="tiny">{new Date(item.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</small>
+          </div>)}
+        </>}
+      </div>
+      <div className="verified-box"><b>How supplier staff access works</b><p>Team members sign in with their own email and password and work inside your supplier account. Menus and actions outside their permissions are hidden and refused by the server. Suspending or removing someone takes effect immediately. Supplier access is separate from vendor access.</p></div>
+    </>}
+
+    {modal?.kind === "add" && <FormModal title="Add team member" subtitle="Creates a separate supplier login."
+      fields={[
+        { name: "name", label: "Full name", required: true },
+        { name: "email", label: "Email (used to sign in)", type: "email", required: true, half: true },
+        { name: "phone", label: "Phone", half: true, placeholder: "07xx xxx xxx", required: true },
+        { name: "role", label: "Role", type: "select", options: roleOptions, required: true },
+        { ...accessField(), help: "Starts from the role; adjust if needed." },
+        { name: "password", label: "Temporary password", type: "password", required: true, minLength: 8, help: "At least 8 characters. Share it securely." },
+      ]}
+      initial={{ role: roleOptions.find(([key]) => key === "FULFILMENT")?.[0] || roleOptions[0]?.[0], access: presetOf("FULFILMENT") }}
+      onFieldChange={(name, value) => name === "role" ? { access: presetOf(value) } : null}
+      submitLabel="Create login" onClose={() => setModal(null)}
+      onSubmit={async form => {
+        const result = await suppliersApi.addTeamMember({ name: form.name, email: form.email, phone: form.phone, role: form.role, password: form.password, permissions: toMap(form.access) });
+        setModal(null); setNotice(`${result.message} ${form.email} can now sign in.`); await load();
+      }} />}
+
+    {modal?.kind === "access" && <FormModal title={`Access for ${row.name}`} subtitle={row.role}
+      fields={[{ ...accessField(), help: "Changes apply to their next action." }]}
+      initial={{ access: Object.keys(row.permissionsMap || {}).filter(key => row.permissionsMap[key]) }}
+      submitLabel="Save access" onClose={() => setModal(null)}
+      onSubmit={async form => { await suppliersApi.updateTeamMember(row._id, { permissions: toMap(form.access) }); setModal(null); setNotice("Access updated."); await load(); }} />}
+
+    {modal?.kind === "details" && <FormModal title="Edit details" fields={[{ name: "name", label: "Full name", required: true }, { name: "phone", label: "Phone", required: true }]}
+      initial={{ name: row.name || row.fullName, phone: row.phone || "" }} submitLabel="Save" onClose={() => setModal(null)}
+      onSubmit={async form => { await suppliersApi.updateTeamMember(row._id, { name: form.name, phone: form.phone }); setModal(null); setNotice("Details saved."); await load(); }} />}
+
+    {modal?.kind === "password" && <FormModal title={`New password for ${row.name}`} subtitle="Share the temporary password securely."
+      fields={[{ name: "password", label: "New temporary password", type: "password", required: true, minLength: 8 }]}
+      initial={{}} submitLabel="Set password" onClose={() => setModal(null)}
+      onSubmit={async form => { const result = await suppliersApi.resetTeamPassword(row._id, form.password); setModal(null); setNotice(result.message); }} />}
+  </>;
+}
 const PROFILE_FIELDS = [["businessName", "Business name"], ["phone", "Phone"], ["email", "Email"], ["location", "Location (district, sector)"]];
 
 function Settings() {
