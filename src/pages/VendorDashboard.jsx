@@ -9,6 +9,11 @@ import DeliveryTracking from '../components/DeliveryTracking';
 import NotificationPanel from '../components/NotificationPanel';
 import { productsApi } from '../API/products';
 import { categoriesApi } from '../API/categories';
+import { catalogApi, fieldErrors } from '../API/catalog';
+import CategoryPicker from '../components/catalog/CategoryPicker';
+import SpecForm from '../components/catalog/SpecForm';
+import { missingRequired, compatibleSpecs, cleanSpecs, variationFields, fieldForOption } from '../utils/specs';
+import { VariantEditor, variantStateFrom, variantPayload } from '../components/vendor/VariantDealEditor';
 import { uploadsApi } from '../API/uploads';
 import { storesApi } from '../API/stores';
 import { extractErrorMessage } from '../API/client';
@@ -17,7 +22,7 @@ import RestrictedOverview from '../components/dashboard/RestrictedOverview';
 import ReturnsBoard from '../components/returns/ReturnsBoard';
 const SellerReturns = () => <ReturnsBoard />;
 import ProductImage from '../components/ProductImage';
-import { money, matches, FormModal } from './seller/shared';
+import { money, matches } from './seller/shared';
 import SellerOverview from './seller/Overview';
 import StorePage from './seller/StorePage';
 import SettingsPage from './seller/SettingsPage';
@@ -52,6 +57,10 @@ const discountError=(price,type,value)=>{
 
 const emptyProduct={name:'',sku:'',categoryId:'',brand:'',shortDescription:'',description:'',price:'',discountType:'',discountValue:'',costPrice:'',stockQuantity:'',lowStockThreshold:5,status:'DRAFT',mainImage:'',gallery:[],color:'',size:'',material:'',weight:'',capacity:'',model:''};
 
+// The seller's product editor. The category is picked level by level from
+// Ikiguzi's tree, and its template (GET /categories/:id/template) decides the
+// specification fields and which attributes can vary; the server checks both
+// again. Sellers can't create categories: they ask Ikiguzi for one.
 function ProductForm({product,stores=[],onSave,onCancel,saving}){
   const [form,setForm]=useState(()=>{
     if(!product) return {...emptyProduct};
@@ -61,7 +70,7 @@ function ProductForm({product,stores=[],onSave,onCancel,saving}){
     const gallery=mainImage?[mainImage,...stored.filter(src=>src!==mainImage)]:stored;
     return {
       ...emptyProduct,...product,
-      categoryId: product.category?.id || product.category?._id || product.categoryId || '',
+      categoryId: product.category?.id || product.category?._id || product.categoryId || (typeof product.category==='string'?product.category:'') || '',
       storeId: product.store?._id || product.store || '',
       mainImage: mainImage||gallery[0]||'',
       gallery,
@@ -72,28 +81,49 @@ function ProductForm({product,stores=[],onSave,onCancel,saving}){
           : {discountType:'',discountValue:''}),
     };
   });
-  const [categories,setCategories]=useState([]);
-  const [creatingCategory,setCreatingCategory]=useState(false);
+  const [path,setPath]=useState([]);
+  const [template,setTemplate]=useState(null);
+  const [templateError,setTemplateError]=useState('');
+  const [specs,setSpecs]=useState(()=>({...(product?.specs||{}),...(product?.brand&&!product?.specs?.brand?{brand:product.brand}:{})}));
+  const [fieldErrs,setFieldErrs]=useState({});
+  const [variantState,setVariantState]=useState(()=>variantStateFrom(product));
+  const hadVariants=(product?.variants||[]).length>0;
+  const hasVariants=variantState.rows.length>0;
+  const variantStock=variantState.rows.reduce((n,r)=>n+(Number(r.stock)||0),0);
   const [error,setError]=useState('');
-  const [notice,setNotice]=useState('');
 
-  useEffect(()=>{ categoriesApi.getAll().then(res=>setCategories(res.categories||[])).catch(()=>{}); },[]);
+  // The form for the chosen category, from the server.
+  useEffect(()=>{
+    if(!form.categoryId){ setTemplate(null); return undefined; }
+    let alive=true;
+    setTemplateError('');
+    catalogApi.template(form.categoryId)
+      .then(t=>{ if(!alive) return; setTemplate(t); setPath(t.path||[]); })
+      .catch(err=>alive&&setTemplateError(extractErrorMessage(err)));
+    return()=>{alive=false;};
+  },[form.categoryId]);
+  const fields=template?.fields||[];
+  const varFields=variationFields(fields);
+  const hasBrandField=fields.some(f=>f.slug==='brand');
 
   const update=e=>setForm(f=>({...f,[e.target.name]:e.target.value}));
-  const NEW_CATEGORY='__new__';
-  const changeCategory=e=>{
-    if(e.target.value===NEW_CATEGORY){ setCreatingCategory(true); return; }
-    update(e);
+  // Changing category keeps the values the new form also has, after a warning.
+  const changeCategory=async(id)=>{
+    if(!id||id===form.categoryId) return setForm(f=>({...f,categoryId:id}));
+    const filled=Object.keys(cleanSpecs(specs));
+    if(filled.length){
+      try{
+        const next=await catalogApi.template(id);
+        const keep=compatibleSpecs(next.fields,specs);
+        const lost=filled.filter(k=>!(k in keep));
+        if(lost.length&&!window.confirm(`${next.category.name} has a different form. ${lost.length} value${lost.length===1?'':'s'} (${lost.map(k=>fields.find(f=>f.slug===k)?.name||k).join(', ')}) don't fit it and will be removed. The rest are kept. Change category?`)) return;
+        setSpecs(keep);
+      }catch(err){ setError(extractErrorMessage(err)); return; }
+    }
+    setFieldErrs({});
+    setForm(f=>({...f,categoryId:id}));
   };
-  // Creates the category, adds it to the list and selects it for this product.
-  const createCategory=async({name,parentId})=>{
-    const res=await categoriesApi.create({name,parentId:parentId||null});
-    const created={parentId:parentId||null,...res.category,id:res.category.id||res.category._id};
-    setCategories(c=>c.some(x=>x.id===created.id)?c:[...c,created]);
-    setForm(f=>({...f,categoryId:created.id}));
-    setNotice(res.alreadyExisted?res.message:`Category “${created.name}” created and selected.`);
-    setCreatingCategory(false);
-  };
+
   const [uploading,setUploading]=useState(false);
   const addImages=async(e)=>{
     const files=[...e.target.files||[]];
@@ -113,18 +143,40 @@ function ProductForm({product,stores=[],onSave,onCancel,saving}){
     return {...f,gallery:nextGallery,mainImage:nextGallery[0]||''};
   });
 
+  // A required field the product varies by (RAM, Size…) is filled by its variations.
+  const variedBy=varFields.filter(f=>hasVariants&&variantState.names.filter(Boolean).some(n=>fieldForOption([f],n)));
+  const missing=missingRequired(fields,specs).filter(f=>!variedBy.includes(f));
   const submit=e=>{
     e.preventDefault();
     setError('');
-    if(!form.name||!form.categoryId||form.price===''||form.stockQuantity===''||!form.mainImage){
+    if(!form.name||!form.categoryId||form.price===''||(!hasVariants&&form.stockQuantity==='')||!form.mainImage){
       setError('Please complete the required fields and add at least one image.');
+      return;
+    }
+    if(missing.length){
+      setFieldErrs(Object.fromEntries(missing.map(f=>[f.slug,`${f.name} is required.`])));
+      setError(`Fill in the required specifications: ${missing.map(f=>f.name).join(', ')}.`);
+      return;
+    }
+    if(hasVariants&&variantState.rows.some(r=>variantState.names.filter(Boolean).some(n=>!r.values[n]))){
+      setError('Choose every option for each variation, or remove the empty rows.');
       return;
     }
     const discountProblem=discountError(form.price,form.discountType,form.discountValue);
     if(discountProblem){ setError(discountProblem); return; }
-    const {store:_populatedStore,discountPrice:_derived,...rest}=form;
+    const {store:_populatedStore,discountPrice:_derived,variants:_v,specs:_s,specsReview:_r,templateVersion:_t,...rest}=form;
+    const clean=cleanSpecs(specs);
+    // The specification keeps the first variation's value for a field it varies by.
+    for(const f of variedBy){
+      const name=variantState.names.find(n=>n&&fieldForOption([f],n));
+      const first=variantState.rows.map(r=>r.values[name]).find(Boolean);
+      if(first&&clean[f.slug]===undefined) clean[f.slug]=f.inputType==='MULTI_SELECT'?[...new Set(variantState.rows.map(r=>r.values[name]).filter(Boolean))]:first;
+    }
+    setFieldErrs({});
     Promise.resolve(onSave({
       ...rest,
+      brand:hasBrandField?(clean.brand||''):form.brand,
+      specs:clean,
       storeId:form.storeId||'',
       price:Number(form.price),
       // The backend derives discountPrice from these two fields.
@@ -132,21 +184,32 @@ function ProductForm({product,stores=[],onSave,onCancel,saving}){
       discountValue:form.discountType?Number(form.discountValue):null,
       ...(form.discountType?{}:{discountPrice:null}),
       costPrice:form.costPrice===''?null:Number(form.costPrice),
-      stockQuantity:Number(form.stockQuantity),
+      stockQuantity:hasVariants?variantStock:Number(form.stockQuantity),
       lowStockThreshold:Number(form.lowStockThreshold||5),
-    })).catch(err=>setError(extractErrorMessage(err)));
+      // Saved after the product (PUT /products/:id/variants); [] removes them.
+      variants:hasVariants||hadVariants?variantPayload(variantState):undefined,
+    })).catch(err=>{ setFieldErrs(fieldErrors(err)); setError(extractErrorMessage(err)); });
   };
 
   return <div className="product-editor"><div className="editor-head"><div><span className="eyebrow">PRODUCT CATALOG</span><h2>{product?'Edit product':'Add product'}</h2><p>Complete product information before publishing it to the Ikiguzi marketplace.</p></div><button className="outline-btn" type="button" onClick={onCancel}>Cancel</button></div>
     {error&&<div className="form-error">{error}</div>}
-    {notice&&<div className="form-alert success">{notice}</div>}
+    {product?.specsReview&&<div className="form-alert warning">Ikiguzi changed this category's form. Check the specifications below and save to confirm them.</div>}
     <form onSubmit={submit} className="product-form">
-      <section className="editor-section"><h3>Basic information</h3>
+      <section className="editor-section"><h3>1. Basic information</h3>
         <div className="two-col"><label className="field"><span>Product name *</span><input name="name" value={form.name} onChange={update} required placeholder="e.g. Samsung Galaxy S25"/></label><label className="field"><span>SKU</span><input name="sku" value={form.sku||''} onChange={update} placeholder="Auto-generated if left blank"/></label></div>
-        <div className="two-col"><label className="field"><span>Category *</span><select name="categoryId" value={form.categoryId} onChange={changeCategory} required><option value="">Select category</option>{buildCategoryTree(categories).map(root=>root.children.length?<optgroup key={root.id} label={root.name}><option value={root.id}>{root.name} (general)</option>{root.children.map(ch=><option key={ch.id} value={ch.id}>{ch.name}</option>)}</optgroup>:<option key={root.id} value={root.id}>{root.name}</option>)}<option disabled>──────────</option><option value={NEW_CATEGORY}>+ Create new category…</option></select></label><label className="field"><span>Brand</span><input name="brand" value={form.brand||''} onChange={update} placeholder="Brand name"/></label></div>
         {stores.length>1&&<label className="field"><span>Store</span><select name="storeId" value={form.storeId||stores.find(st=>st.isPrimary)?._id||''} onChange={update}>{stores.map(st=><option key={st._id} value={st._id}>{st.storeName}{st.isPrimary?' (primary)':''}</option>)}</select></label>}
         <label className="field"><span>Short description</span><input name="shortDescription" value={form.shortDescription||''} onChange={update} maxLength="180" placeholder="A short summary shown on product cards"/></label>
         <label className="field"><span>Description *</span><textarea name="description" value={form.description||''} onChange={update} rows="5" required placeholder="Describe the product, benefits and important information"/></label>
+      </section>
+      <section className="editor-section"><h3>2. Category</h3>
+        <CategoryPicker value={form.categoryId} onChange={changeCategory} required allowRequest/>
+      </section>
+      <section className="editor-section"><h3>3. Specifications</h3>
+        {!form.categoryId&&<p className="tiny">Choose a category to see its specification fields.</p>}
+        {templateError&&<div className="form-error">{templateError}</div>}
+        {template&&!hasBrandField&&<label className="field"><span>Brand</span><input name="brand" value={form.brand||''} onChange={update} placeholder="Brand name"/></label>}
+        {template&&<SpecForm fields={fields} value={specs} onChange={setSpecs} errors={fieldErrs}/>}
+        {variedBy.length>0&&<p className="tiny">{variedBy.map(f=>f.name).join(', ')}: taken from the variations below.</p>}
       </section>
       <section className="editor-section"><h3>Pricing & inventory</h3>
         <div className="three-col"><label className="field"><span>Selling price (RWF) *</span><input type="number" min="0" name="price" value={form.price} onChange={update} required/></label><label className="field"><span>Discount</span>
@@ -158,23 +221,24 @@ function ProductForm({product,stores=[],onSave,onCancel,saving}){
           </div>
           {form.discountType&&(()=>{const err=discountError(form.price,form.discountType,form.discountValue);const sale=salePrice(form.price,form.discountType,form.discountValue);return err&&form.discountValue!==''?<small className="seller-discount-hint error">{err}</small>:sale?<small className="seller-discount-hint">Sale price <b>{money(sale)}</b> · buyers save {money(Number(form.price)-sale)}</small>:null;})()}
         </label><label className="field"><span>Cost price</span><input type="number" min="0" name="costPrice" value={form.costPrice||''} onChange={update}/></label></div>
-        <div className="three-col"><label className="field"><span>Stock quantity *</span><input type="number" min="0" name="stockQuantity" value={form.stockQuantity} onChange={update} required/></label><label className="field"><span>Low stock threshold</span><input type="number" min="0" name="lowStockThreshold" value={form.lowStockThreshold} onChange={update}/></label><label className="field"><span>Status</span><select name="status" value={form.status} onChange={update}><option value="DRAFT">Draft</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></label></div>
+        <div className="three-col"><label className="field"><span>Stock quantity *</span><input type="number" min="0" name="stockQuantity" value={hasVariants?variantStock:form.stockQuantity} onChange={update} required={!hasVariants} disabled={hasVariants}/>{hasVariants&&<small className="tiny">The sum of the variations below.</small>}</label><label className="field"><span>Low stock threshold</span><input type="number" min="0" name="lowStockThreshold" value={form.lowStockThreshold} onChange={update}/></label><label className="field"><span>Status</span><select name="status" value={form.status} onChange={update}><option value="DRAFT">Draft</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></label></div>
       </section>
-      <section className="editor-section"><h3>Product attributes</h3>
-        <div className="three-col">{[['color','Color'],['size','Size'],['material','Material'],['weight','Weight'],['capacity','Capacity'],['model','Model']].map(([name,label])=><label className="field" key={name}><span>{label}</span><input name={name} value={form[name]||''} onChange={update} placeholder={label}/></label>)}</div>
-      </section>
+      <VariantEditor state={variantState} onChange={setVariantState} fields={varFields}/>
       <section className="editor-section"><h3>Media</h3><p className="editor-help">Upload product images. The first image becomes the main product image.</p>
         <label className="upload-zone"><Icon name="box"/><b>{uploading?'Uploading…':'Upload product images'}</b><small>PNG, JPG or WEBP, multiple files supported (max 8MB each)</small><input type="file" accept="image/*" multiple onChange={addImages} disabled={uploading}/></label>
         {form.gallery.length>0&&<div className="media-grid">{form.gallery.map((src,i)=><div className="media-thumb" key={i}><ProductImage src={src} alt={`Product ${i+1}`}/><button type="button" onClick={()=>removeImage(i)}>×</button>{i===0&&<span>Main image</span>}</div>)}</div>}
       </section>
+      <section className="editor-section review-summary"><h3>Review</h3>
+        <dl>
+          <dt>Category</dt><dd>{path.length?path.map(p=>p.name).join(' › '):'Not chosen'}</dd>
+          <dt>Specifications</dt><dd>{Object.keys(cleanSpecs(specs)).length} filled{missing.length?<> · <b className="text-danger">missing: {missing.map(f=>f.name).join(', ')}</b></>:fields.length?' · all required ones filled':''}</dd>
+          <dt>Price</dt><dd>{form.price===''?'—':money(form.price)}</dd>
+          <dt>Stock</dt><dd>{hasVariants?`${variantStock} across ${variantState.rows.length} variation${variantState.rows.length===1?'':'s'}`:form.stockQuantity===''?'—':form.stockQuantity}</dd>
+          <dt>Images</dt><dd>{form.gallery.length}</dd>
+        </dl>
+      </section>
       <div className="editor-actions"><button type="button" className="outline-btn" onClick={onCancel}>Cancel</button><button className="gradient-btn" type="submit" disabled={saving||uploading}>{saving?'Saving...':product?'Save changes':'Create product'}</button></div>
     </form>
-    {creatingCategory&&<FormModal stacked title="New category" subtitle="It's added to the marketplace and selected for this product."
-      fields={[
-        {name:'name',label:'Category name',required:true,placeholder:'e.g. Smartphones'},
-        {name:'parentId',label:'Parent category',type:'select',placeholder:'None (top-level category)',options:buildCategoryTree(categories).map(r=>[r.id,r.name])},
-      ]}
-      initial={{name:'',parentId:''}} submitLabel="Create & select" onClose={()=>setCreatingCategory(false)} onSubmit={createCategory}/>}
   </div>;
 }
 
@@ -202,7 +266,11 @@ function ProductModule(){
   // A parent category also matches products in its subcategories.
   const categoryIds=useMemo(()=>{
     if(!categoryFilter) return null;
-    return new Set([categoryFilter,...allCategories.filter(c=>String(c.parentId||'')===categoryFilter).map(c=>c.id)]);
+    // Every level below it, however deep.
+    const ids=new Set([categoryFilter]);
+    let grew=true;
+    while(grew){ grew=false; for(const c of allCategories){ const id=String(c.id||c._id); if(!ids.has(id)&&ids.has(String(c.parentId||''))){ ids.add(id); grew=true; } } }
+    return ids;
   },[categoryFilter,allCategories]);
   const categoryOptions=useMemo(()=>{
     const used=new Set(rows.map(p=>p.category?.id||p.category?._id).filter(Boolean));
@@ -257,7 +325,14 @@ function ProductModule(){
       }
       // Sizes/colours are saved on the product once it exists.
       const savedId=saved?.product?._id||saved?.product?.id||editing?.product?.id||editing?.product?._id;
-      if(variants!==undefined&&savedId) await productsApi.setVariants(savedId,variants);
+      if(variants!==undefined&&savedId){
+        try{ await productsApi.setVariants(savedId,variants); }
+        catch(err){
+          // The product exists now: keep editing it, so saving again can't make a copy.
+          if(editing?.mode==='create'&&saved?.product){ setEditing({mode:'edit',product:{...saved.product,variants:[]}}); load(); }
+          throw err;
+        }
+      }
       setSavedNote(saved?.waitingForApproval?saved.message:'');
       clearCatalogCache(); // the marketplace shows the change straight away
       setEditing(null);

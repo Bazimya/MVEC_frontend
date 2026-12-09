@@ -38,6 +38,7 @@ const PlatformOperations = lazy(() => import("./pages/PlatformOperations"));
 const VendorNetwork = lazy(() => import("./pages/VendorNetwork"));
 const VendorAffiliate = lazy(() => import("./pages/VendorAffiliate"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const CatalogAdmin = lazy(() => import("./pages/admin/CatalogAdmin"));
 const BecomeSeller = lazy(() => import("./pages/BecomeSeller"));
 const SellerOrderDetail = lazy(() => import("./pages/SellerOrderDetail"));
 const AdminTransfers = lazy(() => import("./pages/AdminTransfers"));
@@ -675,6 +676,15 @@ export default function App() {
         path="/admin/reports"
         element={
           <Navigate to="/admin/analytics" replace />
+        }
+      />
+      <Route path="/admin/categories" element={<Navigate to="/admin/catalog/categories" replace />} />
+      <Route
+        path="/admin/catalog/:tab?"
+        element={
+          <RequireAuth roles={["super_admin"]}>
+            <CatalogAdmin />
+          </RequireAuth>
         }
       />
       <Route

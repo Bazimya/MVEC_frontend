@@ -26,6 +26,8 @@ const toProductPayload = (payload) => {
     "lowStockThreshold", "status", "storeId",
     // Flash deal (dealPrice null ends it).
     "dealPrice", "dealStartsAt", "dealEndsAt", "dealQuantity",
+    // Specifications from the category's template ({ attributeSlug: value }).
+    "specs",
   ];
   const result = Object.fromEntries(editableFields
     .filter((key) => rest[key] !== undefined)
