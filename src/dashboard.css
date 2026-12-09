@@ -281,3 +281,46 @@ button.msg-item:hover { background: var(--site-soft); }
   .prof-actions { justify-content: center; width: 100%; }
   .prof-actions > * { flex: 1 1 140px; justify-content: center; min-height: 44px; }
 }
+
+/* ---------- admin team ---------- */
+.admin-team-modal { width: min(760px, 94vw); max-height: 92vh; overflow-y: auto; }
+.admin-team-modal .eyebrow { color: var(--site-brand); font-size: 11px; letter-spacing: .14em; }
+.perm-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 18px 0 8px; }
+.perm-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.perm-group { display: grid; align-content: start; gap: 4px; min-width: 0; margin: 0; padding: 12px 14px 10px; border: 1px solid var(--site-line); border-radius: 12px; background: var(--site-card); }
+.perm-group legend { display: flex; align-items: baseline; gap: 8px; padding: 0 6px; font-size: 13px; font-weight: 700; }
+.perm-group legend small { color: var(--site-muted); font-weight: 500; }
+.perm-group-tools { display: flex; gap: 14px; margin: -2px 0 4px; font-size: 12px; }
+.perm-group-tools .link-btn { color: var(--site-brand); }
+.perm-group-tools .link-btn.muted { color: var(--site-muted); }
+.perm-item { display: flex; align-items: flex-start; gap: 9px; padding: 5px 0; font-size: 13px; line-height: 1.4; cursor: pointer; }
+.perm-item input { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--site-brand); }
+.perm-item.is-off { opacity: .5; cursor: not-allowed; }
+.perm-group:disabled { opacity: .75; }
+.warning-note { margin: 0 0 12px; }
+.team-access { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.team-access span { padding: 3px 9px; border-radius: 999px; background: var(--site-brand-soft); color: var(--site-brand-deep); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.team-online { color: #15815e; font-size: 12.5px; font-weight: 700; }
+.role-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.role-card { display: grid; align-content: start; gap: 8px; padding: 16px; border: 1px solid var(--site-line); border-radius: 12px; background: var(--site-card); }
+.role-card b { font-size: 14.5px; }
+.role-card p { margin: 0; color: var(--site-muted); font-size: 13px; line-height: 1.5; }
+.role-card.is-custom { border-style: dashed; }
+@media (max-width: 640px) {
+  .admin-team-modal { padding: 20px 16px; }
+  .perm-groups { grid-template-columns: 1fr; }
+}
+
+/* ---------- affiliate profile ---------- */
+.aff-ref { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 0; border-top: 1px solid var(--site-line); }
+.aff-ref:first-of-type { border-top: 0; padding-top: 0; }
+.aff-ref > div { display: grid; gap: 3px; min-width: 0; flex: 1 1 240px; }
+.aff-ref small { color: var(--site-muted); font-size: 12px; }
+.aff-ref b { font-size: 15px; overflow-wrap: anywhere; }
+.aff-ref .aff-url { font-size: 13.5px; font-weight: 600; }
+.aff-ref .compact-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+@media (max-width: 640px) { .aff-ref .compact-btn { width: 100%; justify-content: center; min-height: 44px; } }
+.aff-figures { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 18px; margin: 0; }
+.aff-figures.aff-activity { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--site-line); }
+.aff-figures small { color: var(--site-muted); font-size: 12px; line-height: 1.35; }
+.aff-figures b { font-size: 18px; }

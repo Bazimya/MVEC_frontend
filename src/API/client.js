@@ -109,6 +109,8 @@ export function mapUser(u) {
     staffRole: u.staffRole || null,
     staffStoreName: u.staffStoreName || null,
     permissionsMap: u.permissionsMap || {},
+    // An administrator's role and permissions (null = full access, as before).
+    adminAccess: u.adminAccess || null,
     // Account settings
     preferences: u.preferences || null,
     emailVerified: Boolean(u.email_verified),

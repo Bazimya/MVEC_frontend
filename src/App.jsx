@@ -45,6 +45,7 @@ const VendorPayoutsAdmin = lazy(() => import("./pages/admin/VendorPayoutsAdmin")
 const AccountSettings = lazy(() => import("./pages/account/AccountSettings"));
 const AdvertisingAdmin = lazy(() => import("./pages/admin/AdvertisingAdmin"));
 const RidersAdmin = lazy(() => import("./pages/admin/RidersAdmin"));
+const AdminTeam = lazy(() => import("./pages/admin/AdminTeam"));
 const FeaturePages = lazy(() => import("./pages/FeaturePages"));
 const AdminDisputesPage = lazy(() => import("./pages/FeaturePages").then((m) => ({ default: m.AdminDisputesPage })));
 const VendorQuotes = lazy(() => import("./pages/Wholesale").then((m) => ({ default: m.VendorQuotes })));
@@ -429,6 +430,14 @@ export default function App() {
         element={
           <RequireAuth roles={["super_admin"]}>
             <AdvertisingAdmin />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/admin/team"
+        element={
+          <RequireAuth roles={["super_admin"]}>
+            <AdminTeam />
           </RequireAuth>
         }
       />

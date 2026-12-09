@@ -1,3 +1,5 @@
+import { adminCan } from './adminAccess.js';
+
 // Which permission each seller page needs when a staff member is signed in.
 // The server enforces the same rules; this only hides what they can't use.
 const RULES = [
@@ -42,4 +44,9 @@ export function staffCan(user, pathname) {
   if (!user?.isStaff) return true;
   const key = permissionForPath(pathname);
   return !key || user.permissionsMap?.[key] === true;
+}
+
+// Seller staff and team administrators are both limited by role; everyone else opens what their portal offers.
+export function pageAllowed(user, pathname) {
+  return user?.role === 'super_admin' ? adminCan(user, pathname) : staffCan(user, pathname);
 }

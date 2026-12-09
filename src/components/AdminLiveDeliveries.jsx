@@ -5,6 +5,7 @@ import { ridersAdminApi } from "../API/rider";
 import { extractErrorMessage } from "../API/client";
 import LiveMap from "./LiveMap";
 import { kigaliTime } from "../utils/liveTracking";
+import useAdminHas from "../lib/useAdminHas";
 
 const KEY = ["admin", "live-deliveries"];
 
@@ -13,6 +14,7 @@ const KEY = ["admin", "live-deliveries"];
  * 10 seconds. A parcel not yet collected can be handed to another rider.
  */
 export default function AdminLiveDeliveries() {
+  const canRelease = useAdminHas()("deliveries.manage");
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: KEY, queryFn: ridersAdminApi.deliveries, refetchInterval: 10_000 });
   const [error, setError] = useState("");
@@ -49,7 +51,7 @@ export default function AdminLiveDeliveries() {
             {d.rider.location ? (d.rider.location.stale ? ` · last seen ${kigaliTime(d.rider.location.at)}` : "") : " · no location yet"}
           </span>
           {d.rider.phone && <a className="outline-btn compact-btn" href={`tel:${d.rider.phone}`}>Call</a>}
-          {d.status === "ASSIGNED" && <button type="button" className="outline-btn compact-btn" onClick={() => release(d)}>Give to another rider</button>}
+          {canRelease && d.status === "ASSIGNED" && <button type="button" className="outline-btn compact-btn" onClick={() => release(d)}>Give to another rider</button>}
         </div>
       ))}
     </section>

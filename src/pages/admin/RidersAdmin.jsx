@@ -6,11 +6,13 @@ import SmartTable from '../../components/SmartTable';
 import { ridersAdminApi } from '../../API/rider';
 import { PageHead, Loading, StatusPill, useNotice } from '../seller/shared';
 import { useLoader } from '../../lib/useLoader';
+import useAdminHas from '../../lib/useAdminHas';
 
 const TABS = [['PENDING', 'To review'], ['APPROVED', 'Approved'], ['SUSPENDED', 'Suspended'], ['REJECTED', 'Rejected']];
 const VEHICLE = { MOTORCYCLE: 'Motorcycle', MOTORBIKE: 'Motorcycle', BICYCLE: 'Bicycle', CAR: 'Car' };
 
 export default function RidersAdmin() {
+  const canManage = useAdminHas()('riders.manage');
   const [tab, setTab] = useState('PENDING');
   const { data, loading, error, reload } = useLoader(['admin', 'riders', tab], () => ridersAdminApi.list(tab).then(r => r.riders));
   const [busy, setBusy] = useState('');
@@ -35,7 +37,7 @@ export default function RidersAdmin() {
     { key: 'isOnline', label: 'Now', render: r => (r.isOnline ? 'Online' : 'Offline') },
     { key: 'status', label: 'Status', render: r => <StatusPill value={r.status} /> },
   ];
-  const actions = r => <span className="row-actions">
+  const actions = r => !canManage ? null : <span className="row-actions">
     {r.status !== 'APPROVED' && <button type="button" className="table-action-btn primary" disabled={busy === r.id} onClick={() => act(r, 'APPROVED')}>Approve</button>}
     {r.status === 'PENDING' && <button type="button" className="table-action-btn" disabled={busy === r.id} onClick={() => act(r, 'REJECTED')}>Reject</button>}
     {r.status === 'APPROVED' && <button type="button" className="table-action-btn" disabled={busy === r.id} onClick={() => act(r, 'SUSPENDED')}>Suspend</button>}

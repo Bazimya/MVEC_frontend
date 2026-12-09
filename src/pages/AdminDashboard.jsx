@@ -7,6 +7,7 @@ import SmartTable from "../components/SmartTable";
 import { adminApi } from "../API/admin";
 import { AttentionQueue } from "./AdminOps";
 import { useAuth } from "../context/AuthContext";
+import { adminHas, adminIsFull, adminPaused } from "../data/adminAccess";
 
 // Kigali time of day for the greeting.
 const greeting = () => { const h = new Date(Date.now() + 2 * 3600e3).getUTCHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
@@ -60,8 +61,7 @@ function GenericAdminTable({ title, subtitle, type }) {
   const [page, setPage] = useState(1);
   const [roleFilter, setRoleFilter] = useState("");
   const [reload, setReload] = useState(0);
-  const [teamForm, setTeamForm] = useState(null); // "courier" | "admin"
-  const [accessFor, setAccessFor] = useState(null); // admin row whose access is changing
+  const [teamForm, setTeamForm] = useState(null); // "courier"
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -189,10 +189,10 @@ function GenericAdminTable({ title, subtitle, type }) {
     <DashboardLayout admin>
       <div className="dash-page-head"><div><span className="eyebrow">SUPER ADMIN</span><h1>{title}</h1><p>{subtitle}</p></div></div>
       {type === "users"
-        ? <div className="verified-box"><b>Who gets which role</b><p>Buyers sign up or check out as guests. Sellers, suppliers and affiliates choose their role when they sign up, and Ikiguzi verifies sellers and suppliers on their own pages. Couriers and admins are added here as new accounts — a shopper's account is never turned into one, and roles are never switched.</p>
+        ? <div className="verified-box"><b>Who gets which role</b><p>Buyers sign up or check out as guests. Sellers, suppliers and affiliates choose their role when they sign up, and Ikiguzi verifies sellers and suppliers on their own pages. Couriers are added here as new accounts, and administrators on the Admin team page — a shopper's account is never turned into one, and roles are never switched.</p>
             <div className="modal-actions" style={{ justifyContent: "flex-start", marginTop: 12 }}>
-              <button type="button" className="gradient-btn compact-btn" onClick={() => { setNotice(""); setTeamForm("courier"); }}>+ Add courier</button>
-              <button type="button" className="outline-btn compact-btn" onClick={() => { setNotice(""); setTeamForm("admin"); }}>+ Add admin</button>
+              {adminHas(me, "riders.manage") && <button type="button" className="gradient-btn compact-btn" onClick={() => { setNotice(""); setTeamForm("courier"); }}>+ Add courier</button>}
+              {adminHas(me, "admins.manage") && <Link className="outline-btn compact-btn" to="/admin/team">Manage admin team</Link>}
             </div></div>
         : <div className="verified-box"><b>Live marketplace data</b><p>This list is read directly from the Ikiguzi database. User actions update the account record and take effect across the marketplace.</p></div>}
       {notice && <div className="form-alert success" role="status">{notice}</div>}
@@ -204,24 +204,23 @@ function GenericAdminTable({ title, subtitle, type }) {
         {loading && <div className="empty-state"><h3>Loading…</h3></div>}
         {!loading && error && <div className="empty-state"><h3>Couldn't load {title.toLowerCase()}</h3><p>{error}</p></div>}
         {!loading && !error && <SmartTable columns={columns} rows={rows} rowKey={(r, i) => r.id || r.email || r.name || i} searchPlaceholder={`Search ${title.toLowerCase()}…`} exportName={`admin-${type}`} actions={item => <>
-          {type === "users" && item.role === "super_admin" && item.id !== me?.id && <button className="table-action-btn" onClick={() => { setNotice(""); setAccessFor(item); }}>{item.status === "Blocked" ? "Restore admin access" : "Remove admin access"}</button>}
-          {type === "users" && item.role !== "super_admin" && <button className="table-action-btn" disabled={busyId === item.id} onClick={() => toggleUserBlock(item)}>{item.status === "Active" ? "Block" : "Unblock"}</button>}
+          {type === "users" && item.role === "super_admin" && adminHas(me, "admins.manage") && <Link className="table-action-btn" to="/admin/team">Manage in Admin team</Link>}
+          {type === "users" && item.role !== "super_admin" && adminHas(me, "users.block") && <button className="table-action-btn" disabled={busyId === item.id} onClick={() => toggleUserBlock(item)}>{item.status === "Active" ? "Block" : "Unblock"}</button>}
           <button className="table-action-btn" onClick={() => setViewing(item)}><Icon name="eye" /> View</button>
-          {type === "categories" && <button className="table-action-btn" onClick={() => deleteCategory(item)}><Icon name="trash" /> Delete</button>}
+          {type === "categories" && adminHas(me, "categories.manage") && <button className="table-action-btn" onClick={() => deleteCategory(item)}><Icon name="trash" /> Delete</button>}
         </>} />}
         {!loading && !error && meta.total > 20 && <Pagination page={page} setPage={setPage} total={meta.total} perPage={20} />}
       </div>
       {viewing && <AdminRecordView title={`${title.slice(0, -1)} record`} record={viewing} onClose={() => setViewing(null)} />}
-      {teamForm && <TeamAccountForm kind={teamForm} onClose={() => setTeamForm(null)} onDone={(message) => { setTeamForm(null); setNotice(message); setReload((n) => n + 1); }} />}
-      {accessFor && <AdminAccessForm admin={accessFor} onClose={() => setAccessFor(null)} onDone={(message) => { setAccessFor(null); setNotice(message); setReload((n) => n + 1); }} />}
+      {teamForm && <TeamAccountForm onClose={() => setTeamForm(null)} onDone={(message) => { setTeamForm(null); setNotice(message); setReload((n) => n + 1); }} />}
     </DashboardLayout>
   );
 }
-// Adds a courier or an admin as a brand-new account. They set their own
-// password from the welcome email ("Forgot password"), so no admin knows it.
-function TeamAccountForm({ kind, onClose, onDone }) {
-  const admin = kind === "admin";
-  const [form, setForm] = useState({ fullName: "", email: "", phone: "", vehicleType: "BICYCLE", currentPassword: "" });
+// Adds a courier as a brand-new account. They set their own password from the
+// welcome email ("Forgot password"), so no admin knows it. Administrators are
+// added on the Admin team page, where their role and permissions are chosen.
+function TeamAccountForm({ onClose, onDone }) {
+  const [form, setForm] = useState({ fullName: "", email: "", phone: "", vehicleType: "BICYCLE" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -229,57 +228,23 @@ function TeamAccountForm({ kind, onClose, onDone }) {
     e.preventDefault();
     setBusy(true); setError("");
     try {
-      const res = admin ? await adminApi.addAdmin(form) : await adminApi.addCourier({ fullName: form.fullName, email: form.email, phone: form.phone, vehicleType: form.vehicleType });
+      const res = await adminApi.addCourier({ fullName: form.fullName, email: form.email, phone: form.phone, vehicleType: form.vehicleType });
       onDone(res.message);
     } catch (err) { setError(extractErrorMessage(err)); setBusy(false); }
   }
   return <div className="modal-backdrop" onMouseDown={() => !busy && onClose()}>
-    <form className="modal" role="dialog" aria-label={admin ? "Add admin" : "Add courier"} onMouseDown={(e) => e.stopPropagation()} onSubmit={submit} noValidate>
+    <form className="modal" role="dialog" aria-label="Add courier" onMouseDown={(e) => e.stopPropagation()} onSubmit={submit} noValidate>
       <button type="button" className="modal-close" onClick={onClose} aria-label="Close" disabled={busy}>×</button>
-      <h2>{admin ? "Add an admin" : "Add a courier"}</h2>
-      <p>{admin
-        ? "Admins can see and change everything on Ikiguzi. Only add Ikiguzi staff, with their work email. This creates a new account; they choose their password from the email we send."
-        : "Couriers deliver paid orders and confirm them with the buyer's code. This creates a new account for the delivery partner; they choose their password from the email we send."}</p>
+      <h2>Add a courier</h2>
+      <p>Couriers deliver paid orders and confirm them with the buyer's code. This creates a new account for the delivery partner; they choose their password from the email we send.</p>
       <label className="field"><span>Full name</span><input value={form.fullName} onChange={set("fullName")} autoFocus /></label>
       <label className="field"><span>Email</span><input type="email" value={form.email} onChange={set("email")} placeholder="name@example.com" /></label>
       <label className="field"><span>Phone number</span><input type="tel" value={form.phone} onChange={set("phone")} placeholder="0788 123 456" /></label>
-      {!admin && <label className="field"><span>Vehicle</span><select value={form.vehicleType} onChange={set("vehicleType")}><option value="BICYCLE">Bicycle</option><option value="MOTORCYCLE">Motorcycle</option><option value="CAR">Car</option></select></label>}
-      {admin && <label className="field"><span>Your password (to confirm)</span><input type="password" autoComplete="current-password" value={form.currentPassword} onChange={set("currentPassword")} /></label>}
+      <label className="field"><span>Vehicle</span><select value={form.vehicleType} onChange={set("vehicleType")}><option value="BICYCLE">Bicycle</option><option value="MOTORCYCLE">Motorcycle</option><option value="CAR">Car</option></select></label>
       {error && <div className="form-alert error" role="alert">{error}</div>}
       <div className="modal-actions">
         <button type="button" className="outline-btn" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="submit" className="gradient-btn" disabled={busy}>{busy ? "Adding…" : admin ? "Add admin" : "Add courier"}</button>
-      </div>
-    </form>
-  </div>;
-}
-
-// Removes or restores an admin's access, confirmed with the acting admin's password.
-function AdminAccessForm({ admin, onClose, onDone }) {
-  const restoring = admin.status === "Blocked";
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function submit(e) {
-    e.preventDefault();
-    setBusy(true); setError("");
-    try {
-      const res = await adminApi.setAdminAccess(admin.id, { active: restoring, currentPassword: password });
-      onDone(res.message);
-    } catch (err) { setError(extractErrorMessage(err)); setBusy(false); }
-  }
-  return <div className="modal-backdrop" onMouseDown={() => !busy && onClose()}>
-    <form className="modal" role="dialog" aria-label="Admin access" onMouseDown={(e) => e.stopPropagation()} onSubmit={submit} noValidate>
-      <button type="button" className="modal-close" onClick={onClose} aria-label="Close" disabled={busy}>×</button>
-      <h2>{restoring ? "Restore admin access" : "Remove admin access"}</h2>
-      <p>{restoring
-        ? `${admin.name} will be able to sign in and manage Ikiguzi again.`
-        : `${admin.name} will no longer be able to sign in. Everything they did stays in the activity log.`}</p>
-      <label className="field"><span>Your password (to confirm)</span><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus /></label>
-      {error && <div className="form-alert error" role="alert">{error}</div>}
-      <div className="modal-actions">
-        <button type="button" className="outline-btn" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="submit" className="gradient-btn" disabled={busy}>{busy ? "Saving…" : restoring ? "Restore access" : "Remove access"}</button>
+        <button type="submit" className="gradient-btn" disabled={busy}>{busy ? "Adding…" : "Add courier"}</button>
       </div>
     </form>
   </div>;
@@ -301,6 +266,9 @@ export default function AdminDashboard() {
   const location = useLocation();
   const path = location.pathname;
   const { user } = useAuth();
+  // A team member's overview only holds what their role can see (the server refuses the rest).
+  const canSales = adminHas(user, "analytics.view");
+  const canOrders = adminHas(user, "orders.view");
 
   useEffect(() => {
     if (path !== "/admin") return;
@@ -308,8 +276,8 @@ export default function AdminDashboard() {
     const refresh = async (initial = false) => {
       if (initial) setDashLoading(true);
       const [overviewRes, ordersRes] = await Promise.allSettled([
-        adminApi.getOverview(),
-        adminApi.getOrders({ page: 1, pageSize: 5 }),
+        canSales ? adminApi.getOverview() : Promise.reject(new Error("skipped")),
+        canOrders ? adminApi.getOrders({ page: 1, pageSize: 5 }) : Promise.reject(new Error("skipped")),
       ]);
       if (!alive) return;
       if (overviewRes.status === "fulfilled") {
@@ -321,7 +289,7 @@ export default function AdminDashboard() {
         setCategoryHealth(categories.map((category) => ({ ...category, percent: Math.round((category.products / maxCount) * 100) })));
       } else {
         setOverview(null);
-        setDashError(extractErrorMessage(overviewRes.reason));
+        setDashError(canSales ? extractErrorMessage(overviewRes.reason) : "");
       }
       if (ordersRes.status === "fulfilled") setRecentOrders(ordersRes.value.data || []);
       if (initial) setDashLoading(false);
@@ -329,7 +297,7 @@ export default function AdminDashboard() {
     refresh(true);
     const timer = setInterval(() => refresh(false), 30_000);
     return () => { alive = false; clearInterval(timer); };
-  }, [path]);
+  }, [path, canSales, canOrders]);
 
   // ---------------------------------------------------------------------------
   // Admin management pages
@@ -386,7 +354,7 @@ export default function AdminDashboard() {
       <div className="dash-page-head">
         <div>
           <span className="eyebrow">
-            SUPER ADMIN DASHBOARD
+            {adminIsFull(user) ? "SUPER ADMIN DASHBOARD" : "ADMIN DASHBOARD"}
           </span>
 
           <h1>
@@ -394,14 +362,18 @@ export default function AdminDashboard() {
           </h1>
 
           <p>
-            What needs doing first, then how the marketplace is doing today.
+            {canSales ? "What needs doing first, then how the marketplace is doing today." : "What needs your attention first."}
           </p>
         </div>
 
       </div>
 
+      {adminPaused(user) && <div className="form-error" role="alert">Your admin access is paused. Ask a Super Admin to resume it.</div>}
+      {!adminIsFull(user) && !adminPaused(user) && <div className="verified-box"><b>Your role: {user.adminAccess.roleName}</b><p>You see the pages and actions your role includes. If you need more, ask a Super Admin.</p></div>}
+
       <AttentionQueue />
 
+      {canSales && <>
       {/* KPI CARDS */}
       <div className="metric-grid">
         <Metric
@@ -467,8 +439,10 @@ export default function AdminDashboard() {
         </div>
       </div>
 
+      </>}
+
       {/* RECENT ORDERS */}
-      <div className="data-card">
+      {canOrders && <div className="data-card">
         <div className="data-card-head">
           <div>
             <h3>Recent orders</h3>
@@ -491,8 +465,9 @@ export default function AdminDashboard() {
             </div>
           </div>
         ))}
-      </div>
+      </div>}
 
+      {canSales && <>
       {/* CATEGORY HEALTH */}
       <div className="data-card">
         <div className="data-card-head">
@@ -513,6 +488,7 @@ export default function AdminDashboard() {
           </div>
         ))}
       </div>
+      </>}
 
     </DashboardLayout>
   );

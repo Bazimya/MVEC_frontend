@@ -118,7 +118,7 @@ function ProfileTab({ notice }) {
   </form>;
 }
 
-function SecurityTab({ notice }) {
+export function SecurityTab({ notice }) {
   const { user, updateUser, replaceToken } = useAuth();
   const [form, setForm] = useState({ current: '', next: '', confirm: '' });
   const [busy, setBusy] = useState('');

@@ -6,6 +6,7 @@ import UserAvatar from './UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { navForRole, mobilePrimaryByRole } from '../data/navItems';
 import { PORTAL_PROFILE } from '../data/accountMenu';
+import { pageAllowed } from '../data/staffAccess';
 import useMediaQuery from '../lib/useMediaQuery';
 import useOrderCount from '../lib/useOrderCount';
 import useSignOut from '../lib/useSignOut';
@@ -54,8 +55,12 @@ export default function MobileBottomNav() {
   let brandLabel;
 
   if (inDashboard && role) {
-    const all = navForRole(role);
-    const primaryHrefs = mobilePrimaryByRole[role] || all.slice(0, 4).map((i) => i[0]);
+    const all = navForRole(role).filter(([href]) => role !== 'super_admin' || pageAllowed(user, href));
+    // A team administrator whose role lacks one of the usual shortcuts gets the first pages they can open instead.
+    const preset = mobilePrimaryByRole[role];
+    const primaryHrefs = role === 'super_admin' && preset && !preset.every((href) => all.some((i) => i[0] === href))
+      ? all.slice(0, 4).map((i) => i[0])
+      : preset || all.slice(0, 4).map((i) => i[0]);
     primary = primaryHrefs
       .map((href) => all.find((i) => i[0] === href))
       .filter(Boolean);

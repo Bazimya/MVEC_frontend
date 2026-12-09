@@ -6,6 +6,7 @@ import DashboardLayout from '../../components/DashboardLayout';
 import { vendorPayoutsAdminApi } from '../../API/payouts';
 import { PageHead, Loading, Metric, StatusPill, money, dateDMY, useNotice } from '../seller/shared';
 import { useLoader } from '../../lib/useLoader';
+import useAdminHas from '../../lib/useAdminHas';
 
 const TABS = [['PENDING', 'To review'], ['PROCESSING', 'Processing'], ['PAID', 'Paid'], ['REJECTED', 'Rejected'], ['CANCELLED', 'Cancelled'], ['', 'All']];
 
@@ -14,6 +15,7 @@ export default function VendorPayoutsAdmin() {
   const [page, setPage] = useState(1);
   const { data, loading, error, reload } = useLoader(['admin', 'vendor-payouts', status, page], () => vendorPayoutsAdminApi.list({ status: status || undefined, page, limit: 20 }));
   const [busy, setBusy] = useState('');
+  const has = useAdminHas();
   const notice = useNotice();
 
   const act = async (p, fn, done) => {
@@ -74,12 +76,12 @@ export default function VendorPayoutsAdmin() {
           </td>
           <td className="row-actions">
             {p.status === 'PENDING' && <>
-              <button type="button" className="table-action-btn primary" disabled={busy === p._id} onClick={() => approve(p)}>Approve</button>
-              <button type="button" className="table-action-btn seller-negative" disabled={busy === p._id} onClick={() => reject(p)}>Reject</button>
+              {has('payouts.approve') && <button type="button" className="table-action-btn primary" disabled={busy === p._id} onClick={() => approve(p)}>Approve</button>}
+              {has('payouts.reject') && <button type="button" className="table-action-btn seller-negative" disabled={busy === p._id} onClick={() => reject(p)}>Reject</button>}
             </>}
             {p.status === 'PROCESSING' && <>
-              <button type="button" className="table-action-btn" disabled={busy === p._id} onClick={() => markPaid(p)}>Mark paid</button>
-              <button type="button" className="table-action-btn seller-negative" disabled={busy === p._id} onClick={() => reject(p)}>Reject</button>
+              {has('payouts.approve') && <button type="button" className="table-action-btn" disabled={busy === p._id} onClick={() => markPaid(p)}>Mark paid</button>}
+              {has('payouts.reject') && <button type="button" className="table-action-btn seller-negative" disabled={busy === p._id} onClick={() => reject(p)}>Reject</button>}
             </>}
           </td>
         </tr>)}</tbody>

@@ -11,7 +11,7 @@ import { staffCan } from '../../data/staffAccess';
 const VEHICLE = { BICYCLE: 'Bicycle', MOTORCYCLE: 'Motorcycle', CAR: 'Car' };
 const placeText = (v) => (typeof v === 'string' ? v : v ? [v.address, v.sector, v.district, v.city, v.province].filter(Boolean).join(', ') : '');
 
-function Facts({ rows }) {
+export function Facts({ rows }) {
   return <dl className="acct-facts">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || <span className="prof-missing">Not added</span>}</dd></div>)}</dl>;
 }
 

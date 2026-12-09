@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { disputesApi } from "../API/disputes";
 import { extractErrorMessage } from "../API/client";
 import { getSocket } from "../services/socket";
+import useAdminHas from "../lib/useAdminHas";
 
 // One problem-report case, as the buyer, the seller or Ikiguzi sees it:
 // where it stands, what happens next, the whole conversation, and only the
@@ -49,6 +50,7 @@ function nextText(c, you) {
 }
 
 export default function DisputeCase({ caseId, onChanged }) {
+  const canDecide = useAdminHas()("disputes.decide");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(null);
@@ -144,7 +146,7 @@ export default function DisputeCase({ caseId, onChanged }) {
     </div>}
 
     {/* Ikiguzi: decide */}
-    {can.decide && <form className="dispute-decide" onSubmit={(e) => {
+    {can.decide && canDecide && <form className="dispute-decide" onSubmit={(e) => {
       e.preventDefault();
       const payload = { decision: decision.decision, notes: decision.notes, ...(decision.decision === "SPLIT_SETTLEMENT" ? { buyerRefundAmount: Number(decision.refund), vendorReleaseAmount: Number(decision.release) } : {}) };
       const label = decision.decision === "REFUND_BUYER" ? `refund the buyer ${money(c.held?.gross || c.order.totalAmount)}` : decision.decision === "RELEASE_TO_VENDOR" ? "pay the seller" : `refund ${money(decision.refund)} and release ${money(decision.release)} to the seller`;

@@ -1,6 +1,9 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { needsOnboarding } from './dashboard/RestrictedOverview';
+import DashboardLayout from './DashboardLayout';
+import AdminNoAccess from './dashboard/AdminNoAccess';
+import { adminCan } from '../data/adminAccess';
 
 export default function RequireAuth({ children, roles }) {
   const { user, loading } = useAuth();
@@ -13,5 +16,9 @@ export default function RequireAuth({ children, roles }) {
     return <Navigate to={home} replace />;
   }
   if (roles?.includes(user.role) && needsOnboarding(user) && loc.pathname !== `/${user.role}`) return <Navigate to={`/${user.role}`} replace />;
+  // A team administrator only opens the admin pages their role includes (the server refuses the rest too).
+  if (user.role === 'super_admin' && roles?.includes('super_admin') && loc.pathname.startsWith('/admin') && !adminCan(user, loc.pathname)) {
+    return <DashboardLayout admin><AdminNoAccess /></DashboardLayout>;
+  }
   return children;
 }
