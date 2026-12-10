@@ -1,6 +1,7 @@
 import {useState,useEffect} from 'react';import {Link,useLocation,useNavigate} from 'react-router-dom';import {useAuth} from '../context/AuthContext';import Icon from './Icon';import ThemeToggle from './ThemeToggle';import CommandPalette from './CommandPalette';
 import {navGroupsForRole} from '../data/navItems';
-import {staffCan,STAFF_ROLE_LABEL} from '../data/staffAccess';
+import {staffCan,pageAllowed,STAFF_ROLE_LABEL} from '../data/staffAccess';
+import {adminRoleName} from '../data/adminAccess';
 import {PORTAL_PROFILE} from '../data/accountMenu';
 import NotificationBell from './NotificationBell';
 import useAdminBadges from './dashboard/useAdminBadges';
@@ -54,9 +55,9 @@ function GroupedNav({groups,pathname,onNavigate,badges={}}){
 function Sidebar({admin,role,user,avatar,pathname,onNavigate,onLogout}){
   const badges=useAdminBadges(admin);
   const platform=admin?'Admin':role==='supplier'?'Supplier':role==='affiliate'?'Affiliate':role==='delivery'?'Delivery':'Seller';
-  const accountLabel=admin?'Super Administrator':role==='supplier'?'Supplier account':role==='affiliate'?'Affiliate account':role==='delivery'?'Delivery partner':user?.isStaff?`${STAFF_ROLE_LABEL[user.staffRole]||'Staff'} · ${user.staffStoreName||'Store'}`:'Vendor account';
-  // Staff only see the menus their role gives access to.
-  const groups=navGroupsForRole(role,admin).map(g=>({...g,items:g.items.filter(([href])=>admin||staffCan(user,href))})).filter(g=>g.items.length);
+  const accountLabel=admin?adminRoleName(user):role==='supplier'?'Supplier account':role==='affiliate'?'Affiliate account':role==='delivery'?'Delivery partner':user?.isStaff?`${STAFF_ROLE_LABEL[user.staffRole]||'Staff'} · ${user.staffStoreName||'Store'}`:'Vendor account';
+  // Staff and team administrators only see the menus their role gives access to.
+  const groups=navGroupsForRole(role,admin).map(g=>({...g,items:g.items.filter(([href])=>pageAllowed(user,href))})).filter(g=>g.items.length);
   return <aside className="dashboard-sidebar sb">
     <div className="sb-brand">
       <Link to="/" className="sb-logo">Ikiguzi</Link>

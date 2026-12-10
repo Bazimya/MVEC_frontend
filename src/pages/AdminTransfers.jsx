@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import DashboardLayout from '../components/DashboardLayout';
 import { client, extractErrorMessage } from '../API/client';
 import { money, formatDate } from '../utils/format';
+import useAdminHas from '../lib/useAdminHas';
 
 // Money Ikiguzi sends out: affiliate withdrawals that need approval, and every
 // automatic refund / withdrawal transfer with its status and a retry button.
@@ -14,6 +15,7 @@ function Notice({ notice }) {
 }
 
 export default function AdminTransfers() {
+  const canManage = useAdminHas()('transfers.manage');
   const [payouts, setPayouts] = useState([]);
   const [transfers, setTransfers] = useState([]);
   const [filter, setFilter] = useState('FAILED');
@@ -84,14 +86,14 @@ export default function AdminTransfers() {
                 <small>Requested {formatDate(p.createdAt)} · {p.payoutNumber}</small>
               </div>
               <div className="order-row-meta"><strong>{money(p.amount)}</strong><span className="status pending">{p.status === 'PROCESSING' ? 'Sending' : 'Waiting'}</span></div>
-              <div className="order-row-actions">
+              {canManage && <div className="order-row-actions">
                 {p.status === 'PENDING' && p.paymentMethod !== 'BANK_TRANSFER' && <button type="button" className="gradient-btn" disabled={busy === p.id} onClick={() => processPayout(p, 'APPROVED')}>Approve &amp; send</button>}
                 {p.status === 'PENDING' && p.paymentMethod === 'BANK_TRANSFER' && <>
                   <input className="inline-table-input" placeholder="Bank reference" aria-label="Bank transfer reference" value={bankRef[p.id] || ''} onChange={(e) => setBankRef({ ...bankRef, [p.id]: e.target.value })} />
                   <button type="button" className="gradient-btn" disabled={busy === p.id} onClick={() => processPayout(p, 'COMPLETED')}>Mark paid</button>
                 </>}
                 {p.status === 'PENDING' && <button type="button" className="outline-btn" disabled={busy === p.id} onClick={() => processPayout(p, 'REJECTED')}>Reject</button>}
-              </div>
+              </div>}
             </div>
           ))}
         </div>
@@ -116,7 +118,7 @@ export default function AdminTransfers() {
                   {t.lastError && <small className="danger-text">{t.lastError}</small>}
                 </div>
                 <div className="order-row-meta"><strong>{money(t.amount)}</strong><span className={`status ${tone}`}>{label}</span><small>{t.attempts} attempt{t.attempts === 1 ? '' : 's'} · {formatDate(t.updatedAt)}</small></div>
-                <div className="order-row-actions">{t.status === 'FAILED' && <button type="button" className="outline-btn" disabled={busy === t._id} onClick={() => retry(t)}>Retry now</button>}</div>
+                <div className="order-row-actions">{canManage && t.status === 'FAILED' && <button type="button" className="outline-btn" disabled={busy === t._id} onClick={() => retry(t)}>Retry now</button>}</div>
               </div>
             );
           })}

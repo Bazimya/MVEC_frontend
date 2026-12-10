@@ -1,5 +1,3 @@
-import ProfileHeader from "../components/account/ProfileHeader";
-import { Loading, useNotice } from "./seller/shared";
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
@@ -10,10 +8,10 @@ import SmartTable from "../components/SmartTable";
 import { useAuth } from "../context/AuthContext";
 import AutoPayoutCard from "../components/AutoPayoutCard";
 import { affiliatesApi } from "../API/affiliates";
-import { authApi } from "../API/auth";
 import { extractErrorMessage } from "../API/client";
 import { useLoader } from "../lib/useLoader";
 import ProductImage from "../components/ProductImage";
+import AffiliateProfile from "./account/AffiliateProfile";
 
 const money = n => new Intl.NumberFormat("en-RW").format(Number(n) || 0) + " RWF";
 const affiliateUrl = code => `${window.location.origin}/track/${code}`;
@@ -506,115 +504,13 @@ function Withdrawals() {
   </>;
 }
 
-function Profile() {
-  const { refresh } = useAuth();
-  const notice = useNotice();
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [form, setForm] = useState({ fullName: "", phone: "", email: "", displayName: "", bio: "", website: "" });
-  const [profileMsg, setProfileMsg] = useState(null);
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [pw, setPw] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
-  const [pwMsg, setPwMsg] = useState(null);
-  const [savingPw, setSavingPw] = useState(false);
-
-  useEffect(() => {
-    affiliatesApi.getProfile()
-      .then(p => setForm({
-        fullName: p.Fullname || p.fullname || "",
-        phone: p.phone || "",
-        email: p.email || "",
-        displayName: p.displayName || "",
-        bio: p.bio || "",
-        website: p.website || "",
-      }))
-      .catch(err => setLoadError(extractErrorMessage(err)))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const set = key => e => setForm(prev => ({ ...prev, [key]: e.target.value }));
-  const setPass = key => e => setPw(prev => ({ ...prev, [key]: e.target.value }));
-
-  const saveProfile = async e => {
-    e.preventDefault();
-    setProfileMsg(null);
-    if (form.fullName.trim().length < 2) return setProfileMsg({ ok: false, text: "Full name is required." });
-    if (!form.phone.trim()) return setProfileMsg({ ok: false, text: "Phone number is required." });
-    setSavingProfile(true);
-    try {
-      await affiliatesApi.updateProfile({
-        fullName: form.fullName.trim(),
-        phone: form.phone.trim(),
-        email: form.email.trim(),
-        displayName: form.displayName,
-        bio: form.bio,
-        website: form.website,
-      });
-      await refresh?.();
-      setProfileMsg({ ok: true, text: "Profile updated." });
-    } catch (err) {
-      setProfileMsg({ ok: false, text: extractErrorMessage(err) });
-    } finally {
-      setSavingProfile(false);
-    }
-  };
-
-  const savePassword = async e => {
-    e.preventDefault();
-    setPwMsg(null);
-    if (!pw.currentPassword) return setPwMsg({ ok: false, text: "Enter your current password." });
-    if (pw.newPassword.length < 8) return setPwMsg({ ok: false, text: "New password must be at least 8 characters." });
-    if (pw.newPassword !== pw.confirmPassword) return setPwMsg({ ok: false, text: "New password and confirmation do not match." });
-    setSavingPw(true);
-    try {
-      await authApi.changePassword({ currentPassword: pw.currentPassword, newPassword: pw.newPassword });
-      setPw({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      setPwMsg({ ok: true, text: "Password updated." });
-    } catch (err) {
-      setPwMsg({ ok: false, text: extractErrorMessage(err) });
-    } finally {
-      setSavingPw(false);
-    }
-  };
-
-  const Msg = ({ m }) => m ? <p className={m.ok ? "success-text" : "form-alert error"}>{m.text}</p> : null;
-
-  return <>
-    <div className="dash-page-head"><div><span className="eyebrow">AFFILIATE PROFILE</span><h1>Profile</h1><p>Manage your account details and password without leaving the dashboard.</p></div></div>
-    {notice.banner}
-    <ProfileHeader notify={notice}><Link className="outline-btn" to="/account/settings#addresses"><Icon name="pin" size={15} /> Addresses</Link></ProfileHeader>
-    {loadError && <div className="form-error">{loadError}</div>}
-    {loading ? <Loading /> : <div className="dash-grid">
-      <form className="data-card" onSubmit={saveProfile}>
-        <h3>Account details</h3>
-        <label className="field"><span>Full name *</span><input value={form.fullName} onChange={set("fullName")} required /></label>
-        <label className="field"><span>Phone number *</span><input value={form.phone} onChange={set("phone")} placeholder="0788123456" required /></label>
-        <label className="field"><span>Email (optional)</span><input type="email" value={form.email} onChange={set("email")} /></label>
-        <label className="field"><span>Public display name</span><input value={form.displayName} onChange={set("displayName")} /></label>
-        <label className="field"><span>Website</span><input value={form.website} onChange={set("website")} /></label>
-        <label className="field"><span>Bio</span><textarea rows={3} value={form.bio} onChange={set("bio")} /></label>
-        <Msg m={profileMsg} />
-        <button className="gradient-btn" type="submit" disabled={savingProfile}>{savingProfile ? "Saving…" : "Save changes"}</button>
-      </form>
-      <form className="data-card" onSubmit={savePassword}>
-        <h3>Change password</h3>
-        <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" value={pw.currentPassword} onChange={setPass("currentPassword")} /></label>
-        <label className="field"><span>New password</span><input type="password" autoComplete="new-password" value={pw.newPassword} onChange={setPass("newPassword")} /></label>
-        <label className="field"><span>Confirm new password</span><input type="password" autoComplete="new-password" value={pw.confirmPassword} onChange={setPass("confirmPassword")} /></label>
-        <Msg m={pwMsg} />
-        <button className="gradient-btn" type="submit" disabled={savingPw}>{savingPw ? "Updating…" : "Update password"}</button>
-      </form>
-    </div>}
-  </>;
-}
-
 function AffiliateDashboard() {
   const path = useLocation().pathname;
   let page = path.includes("/products") ? <Products />
     : path.includes("/links") ? <Links />
     : path.includes("/commissions") ? <Commissions />
     : path.includes("/withdrawals") ? <Withdrawals />
-    : path.includes("/profile") ? <Profile />
+    : path.includes("/profile") ? <AffiliateProfile />
     : path.includes("/wallet") ? <Wallet />
     : <Overview />;
   return <DashboardLayout>{page}</DashboardLayout>;

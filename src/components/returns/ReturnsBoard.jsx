@@ -5,6 +5,7 @@ import { returnsApi } from '../../API/returns';
 import { extractErrorMessage } from '../../API/client';
 import { money, formatDate } from '../../utils/format';
 import ProductImage from '../ProductImage';
+import useAdminHas from '../../lib/useAdminHas';
 
 const TABS = [['', 'All'], ['REQUESTED', 'To answer'], ['APPROVED', 'Waiting for items'], ['ESCALATED', 'With Ikiguzi'], ['REFUNDED', 'Refunded'], ['REJECTED', 'Declined']];
 
@@ -13,6 +14,7 @@ const TABS = [['', 'All'], ['REQUESTED', 'To answer'], ['APPROVED', 'Waiting for
  * arrived, or refund without them) or for Ikiguzi (decide escalated ones).
  */
 export default function ReturnsBoard({ admin = false }) {
+  const canDecide = useAdminHas()('returns.decide');
   const qc = useQueryClient();
   const [tab, setTab] = useState(admin ? 'ESCALATED' : 'REQUESTED');
   const key = ['returns', admin ? 'admin' : 'seller', tab];
@@ -51,7 +53,7 @@ export default function ReturnsBoard({ admin = false }) {
             <button type="button" className="gradient-btn compact-btn" disabled={!!busy} onClick={() => window.confirm(`Confirm the items are back? The buyer is refunded ${money(r.refundAmount)} from your balance.`) && act(r.id, () => returnsApi.received(r.id, window.confirm('Put them back in stock? (Cancel if they are damaged.)')), 'Refunded. The buyer has been told.')}>Items received: refund</button>
           </>}
           {!admin && ['REQUESTED', 'APPROVED'].includes(r.status) && <button type="button" className="outline-btn compact-btn" disabled={!!busy} onClick={() => window.confirm(`Refund ${money(r.refundAmount)} and let the buyer keep the items?`) && act(r.id, () => returnsApi.refundNow(r.id), 'Refunded. The buyer keeps the items.')}>Refund, keep the items</button>}
-          {admin && ['ESCALATED', 'REQUESTED', 'APPROVED', 'REJECTED'].includes(r.status) && <>
+          {admin && canDecide && ['ESCALATED', 'REQUESTED', 'APPROVED', 'REJECTED'].includes(r.status) && <>
             <button type="button" className="gradient-btn compact-btn" disabled={!!busy} onClick={() => { const n = ask(`Why refund ${money(r.refundAmount)}? Both sides see this.`); if (n) act(r.id, () => returnsApi.decide(r.id, 'REFUND', n), 'Refunded.'); }}>Refund the buyer</button>
             <button type="button" className="outline-btn compact-btn" disabled={!!busy} onClick={() => { const n = ask('Why no refund? Both sides see this.'); if (n) act(r.id, () => returnsApi.decide(r.id, 'REJECT', n), 'Closed without a refund.'); }}>No refund</button>
           </>}

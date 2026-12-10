@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import { searchApi } from '../API/search';
 import { navGroupsForRole } from '../data/navItems';
-import { staffCan } from '../data/staffAccess';
+import { pageAllowed } from '../data/staffAccess';
 import { useTheme } from '../context/ThemeContext';
 import { resolveImageUrl } from '../utils/imageUrl';
 
@@ -86,10 +86,10 @@ export default function CommandPalette({ open, onClose, admin, user, onLogout })
   }, [query, open]);
 
   const pages = useMemo(() => navGroupsForRole(user?.role, admin)
-    .flatMap(g => g.items.filter(([href]) => admin || staffCan(user, href)).map(([href, label, icon]) => ({ href, label, icon, group: g.label }))), [user, admin]);
+    .flatMap(g => g.items.filter(([href]) => pageAllowed(user, href)).map(([href, label, icon]) => ({ href, label, icon, group: g.label }))), [user, admin]);
 
   const actions = useMemo(() => {
-    const own = (QUICK_ACTIONS[role] || []).filter(([, href]) => admin || staffCan(user, href));
+    const own = (QUICK_ACTIONS[role] || []).filter(([, href]) => pageAllowed(user, href));
     const profile = admin ? '/admin/profile' : { vendor: '/vendor/profile', supplier: '/supplier/profile', affiliate: '/affiliate/profile', delivery: '/delivery/profile' }[user?.role] || '/profile';
     return [
       ...own.map(([label, href, icon, words]) => ({ label, href, icon, words })),

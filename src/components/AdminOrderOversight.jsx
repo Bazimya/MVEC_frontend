@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ridersAdminApi } from '../API/rider';
 import { extractErrorMessage } from '../API/client';
+import useAdminHas from '../lib/useAdminHas';
 
 const ACTIONS = {
   RELEASE_ASSIGNMENT: ['Take the order back from the delivery person', 'Before collection only. It returns to the pool for other delivery people.'],
@@ -17,6 +18,7 @@ const when = (d) => (d ? new Date(d).toLocaleString('en-GB') : '');
  * leaves a permanent record. There are no Prepared / Packaged / Picked up / Delivered buttons.
  */
 export default function AdminOrderOversight({ order, onChanged }) {
+  const canStepIn = useAdminHas()('orders.intervene');
   const history = order.history || [];
   const parcels = order.deliveries || [];
   const [open, setOpen] = useState(false);
@@ -69,7 +71,7 @@ export default function AdminOrderOversight({ order, onChanged }) {
 
       <section className="data-card">
         <div className="data-card-head"><div><h3>Exceptional intervention</h3><span>Only for problems the people on the order can’t fix themselves. It needs a reason and is recorded under your name.</span></div>
-          <button type="button" className="outline-btn" onClick={() => setOpen((v) => !v)} aria-expanded={open}>{open ? 'Close' : 'Step in…'}</button></div>
+          {canStepIn && <button type="button" className="outline-btn" onClick={() => setOpen((v) => !v)} aria-expanded={open}>{open ? 'Close' : 'Step in…'}</button>}</div>
         {note && <div className={note.ok ? 'form-alert success' : 'form-error'} role="status">{note.text}</div>}
         {open && (
           <form onSubmit={submit}>

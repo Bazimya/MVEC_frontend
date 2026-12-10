@@ -17,8 +17,8 @@
   --site-gold: #c98a0c;
   --site-dark: #064f65;
   --site-on-dark: #ffffff;
-  --site-footer: #edf2f3;
-  --site-chrome: var(--site-bg); /* the top bar and the footer share it */
+  --site-footer: #ffffff;
+  --site-chrome: #ffffff; /* the top bar (and its dropdowns) */
   --site-serif: 'Playfair Display', Georgia, serif;
   --site-radius: 14px;
   --site-gutter: clamp(16px, 4vw, 48px);
@@ -39,6 +39,7 @@
   --site-dark: #0e7a97;
   --site-on-dark: #ffffff;
   --site-footer: #071014;
+  --site-chrome: var(--site-bg); /* dark mode keeps its dark bar */
 }
 
 .site { min-height: 100vh; display: flex; flex-direction: column; background: var(--site-bg); color: var(--site-ink); }

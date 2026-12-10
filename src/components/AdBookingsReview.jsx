@@ -5,6 +5,7 @@ import { extractErrorMessage } from '../API/client';
 import { money } from '../utils/format';
 import { stageTime } from '../utils/tracker';
 import ProductImage from './ProductImage';
+import useAdminHas from '../lib/useAdminHas';
 
 const TABS = [['PAID', 'Waiting'], ['LIVE', 'Live'], ['PAUSED', 'Paused'], ['ENDED', 'Ended'], ['REJECTED', 'Rejected'], ['', 'All']];
 const METHOD = { MOMO: 'MTN Mobile Money', AIRTEL: 'Airtel Money' };
@@ -16,6 +17,7 @@ const METHOD = { MOMO: 'MTN Mobile Money', AIRTEL: 'Airtel Money' };
  * and refund. Live ads can be paused, resumed or removed.
  */
 export default function AdBookingsReview() {
+  const canManage = useAdminHas()('ads.manage');
   const qc = useQueryClient();
   const [tab, setTab] = useState('PAID');
   const { data: rows = [], isPending, error } = useQuery({ queryKey: ['ad-bookings', 'admin', tab], queryFn: () => adBookingsApi.forAdmin(tab) });
@@ -52,7 +54,7 @@ export default function AdBookingsReview() {
             {(b.startsAt || b.endsAt) && <small className="tiny">Shows {stageTime(b.startsAt)} → {stageTime(b.endsAt)}</small>}
             {b.rejectionReason && <small className="tiny">Note: {b.rejectionReason}</small>}
           </div>
-          <div className="row-actions">
+          {canManage && <div className="row-actions">
             {b.status === 'PAID' && <>
               <button type="button" className="gradient-btn compact-btn" disabled={!!busy} onClick={() => act(b.id, () => adBookingsApi.approve(b.id))}>Approve</button>
               <button type="button" className="outline-btn compact-btn" disabled={!!busy} onClick={() => ask('Why reject it? The seller sees this, and the money is refunded.', (why) => act(b.id, () => adBookingsApi.reject(b.id, why)))}>Reject &amp; refund</button>
@@ -61,7 +63,7 @@ export default function AdBookingsReview() {
             {['LIVE', 'PAUSED'].includes(b.status) && b.displaySeconds && <button type="button" className="outline-btn compact-btn" disabled={!!busy} onClick={() => ask('Why take it down and refund? The seller sees this, and the money is refunded.', (why) => act(b.id, () => adBookingsApi.reject(b.id, why)))}>Refund &amp; take down</button>}
             {b.status === 'PAUSED' && <button type="button" className="gradient-btn compact-btn" disabled={!!busy} onClick={() => act(b.id, () => adBookingsApi.reactivate(b.id))}>Resume</button>}
             {['LIVE', 'PAUSED', 'ENDED'].includes(b.status) && <button type="button" className="outline-btn compact-btn" disabled={!!busy} onClick={() => ask('Why remove it? This takes the ad down for good. The record stays.', (why) => act(b.id, () => adBookingsApi.remove(b.id, why)))}>Remove</button>}
-          </div>
+          </div>}
         </div>
       ))}
     </div>

@@ -18,6 +18,7 @@ import { wholesaleApi } from "../API/wholesale";
 import { quotesApi } from "../API/quotes";
 import { extractErrorMessage } from "../API/client";
 import { money, formatDate, statusLabel } from "../utils/format";
+import useAdminHas from "../lib/useAdminHas";
 
 const dateTime = (v) => (v ? new Date(v).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const pct = (v) => `${Number(v) || 0}%`;
@@ -107,10 +108,12 @@ function checklist(p) {
 }
 
 function ReviewModal({ kind, profile, onClose, onDone }) {
+  const has = useAdminHas();
+  const canDecide = has(kind === "seller" ? "sellers.manage" : "suppliers.manage");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState(null);
-  const history = useLoad(() => adminApi.getAuditLogs({ targetId: profile._id || profile.id, pageSize: 10 }), [profile]);
+  const history = useLoad(() => (has("audit.view") ? adminApi.getAuditLogs({ targetId: profile._id || profile.id, pageSize: 10 }) : Promise.resolve(null)), [profile]);
   const items = checklist(profile);
   const missing = items.filter(([, v]) => !v).map(([k]) => k);
   const id = profile._id || profile.id;
@@ -153,6 +156,7 @@ function ReviewModal({ kind, profile, onClose, onDone }) {
       {kind === "seller" && profile.slug && <p className="tiny"><a href={`/vendors/${profile.slug}`} target="_blank" rel="noreferrer">Open the public store page ↗</a></p>}
       {profile.verificationNote && <div className="verified-box"><b>Last rejection reason</b><p>{profile.verificationNote}</p></div>}
 
+      {canDecide ? <>
       <label className="field"><span>Reason if you reject (the {kind} sees this)</span>
         <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What should they fix?" maxLength={500} />
       </label>
@@ -165,6 +169,7 @@ function ReviewModal({ kind, profile, onClose, onDone }) {
           ? <button type="button" className="danger-btn" disabled={!!busy} onClick={() => setStatus("SUSPENDED")}>Suspend</button>
           : <button type="button" className="outline-btn" disabled={!!busy} onClick={() => setStatus("ACTIVE")}>Reactivate</button>}
       </div>
+      </> : <p className="tiny">You can review this profile but not decide on it. Your role doesn't include approving or suspending a {kind}.</p>}
       {history.data?.data?.length > 0 && <div className="review-history"><h4>History</h4>{history.data.data.map((h) => <small key={h.id}>{dateTime(h.at)} · {h.actor}: {h.action}{h.detail?.reason ? ` (“${h.detail.reason}”)` : ""}</small>)}</div>}
     </div>
   </div>;
@@ -217,6 +222,7 @@ const WHOLESALE_LABEL = { PENDING_PAYMENT: "Waiting for payment", ESCROW_HELD: "
 
 // Every wholesale order; disputes are decided here (pay the supplier or refund the vendor).
 function WholesaleOversight({ onChanged }) {
+  const canSettle = useAdminHas()("wholesale.manage");
   const [status, setStatus] = useState("DISPUTED");
   const { loading, data, error, reload } = useLoad(() => wholesaleApi.adminList(status ? { status } : {}), [status]);
   const [note, setNote] = useState({});
@@ -247,12 +253,12 @@ function WholesaleOversight({ onChanged }) {
           {o.cancelReason && <small>Cancelled: {o.cancelReason}</small>}
           <small>Placed {formatDate(o.createdAt)}{o.paidAt ? ` · paid ${formatDate(o.paidAt)}` : ""}{o.shippedAt ? ` · shipped ${formatDate(o.shippedAt)}` : ""}{o.stockedAt ? ` · added to the vendor's store ${formatDate(o.stockedAt)}` : ""}</small></div>
         <div className="order-row-meta"><strong>{money(o.totalAmount)}</strong><Status value={o.status === "CONFIRMED_RELEASED" ? "ACTIVE" : o.status === "DISPUTED" || o.status === "CANCELLED" ? "FAILED" : "PENDING"} label={WHOLESALE_LABEL[o.status]} /></div>
-        {o.status === "DISPUTED" && <div className="order-row-actions">
+        {canSettle && o.status === "DISPUTED" && <div className="order-row-actions">
           <input className="inline-table-input" placeholder="Decision note (both sides see it)" aria-label={`Note for ${o.orderNumber}`} value={note[o._id] || ""} onChange={(e) => setNote({ ...note, [o._id]: e.target.value })} />
           <button type="button" className="gradient-btn" disabled={busy === o._id} onClick={() => decide(o, "RELEASE")}>Pay supplier</button>
           <button type="button" className="outline-btn" disabled={busy === o._id} onClick={() => decide(o, "REFUND")}>Refund vendor</button>
         </div>}
-        {o.status === "CONFIRMED_RELEASED" && !o.stockedAt && <div className="order-row-actions">
+        {canSettle && o.status === "CONFIRMED_RELEASED" && !o.stockedAt && <div className="order-row-actions">
           <small className="danger-text">The goods are not in the vendor's store yet.</small>
           <button type="button" className="outline-btn" disabled={busy === o._id} onClick={() => restock(o)}>Add to vendor's store</button>
         </div>}
@@ -280,6 +286,7 @@ function QuoteOversight() {
 }
 
 function SupplierPayouts({ onChanged }) {
+  const has = useAdminHas();
   const { loading, data, error, reload } = useLoad(adminApi.getSupplierPayouts, []);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState(null);
@@ -303,21 +310,22 @@ function SupplierPayouts({ onChanged }) {
         <div className="order-row-main"><b>{p.supplierName || p.accountName || "Supplier"}</b><small>{p.bankName} · {p.destination}{p.accountName ? ` · ${p.accountName}` : ""}</small><small>{p.payoutNumber} · requested {formatDate(p.requestedAt)}{p.note ? ` · “${p.note}”` : ""}</small></div>
         <div className="order-row-meta"><strong>{money(p.amount)}</strong><Status value={p.status} label={p.status === "PROCESSING" ? "Being sent" : "Waiting"} /></div>
         <div className="order-row-actions">
-          {p.status === "PENDING" && <button type="button" className="outline-btn" disabled={busy === (p._id || p.id)} onClick={() => act(p, "PROCESSING")}>Sending now</button>}
-          <button type="button" className="gradient-btn" disabled={busy === (p._id || p.id)} onClick={() => act(p, "PAID")}>Mark paid</button>
-          <button type="button" className="outline-btn" disabled={busy === (p._id || p.id)} onClick={() => act(p, "REJECTED")}>Decline</button>
+          {has("payouts.approve") && p.status === "PENDING" && <button type="button" className="outline-btn" disabled={busy === (p._id || p.id)} onClick={() => act(p, "PROCESSING")}>Sending now</button>}
+          {has("payouts.approve") && <button type="button" className="gradient-btn" disabled={busy === (p._id || p.id)} onClick={() => act(p, "PAID")}>Mark paid</button>}
+          {has("payouts.reject") && <button type="button" className="outline-btn" disabled={busy === (p._id || p.id)} onClick={() => act(p, "REJECTED")}>Decline</button>}
         </div>
       </div>)}</div>}
   </div>;
 }
 
 export function AdminSuppliers() {
+  const has = useAdminHas();
   const [tab, setTab] = useTab("accounts");
   const attention = useLoad(adminApi.getAttention, []);
   const c = Object.fromEntries((attention.data?.items || []).map((i) => [i.key, i.count]));
   return <DashboardLayout admin>
     <Head eyebrow="PEOPLE & STORES" title="Suppliers" desc="Verify suppliers, follow wholesale orders and quote requests, decide wholesale problems and send bank payouts." />
-    <Tabs label="Supplier work" value={tab} onChange={setTab} tabs={[["accounts", "Verification", c.suppliers], ["wholesale", "Wholesale orders", c.wholesaleDisputes], ["quotes", "Quote requests"], ["payouts", "Bank payouts", c.supplierPayouts]]} />
+    <Tabs label="Supplier work" value={tab} onChange={setTab} tabs={[["accounts", "Verification", c.suppliers], has("orders.view") && ["wholesale", "Wholesale orders", c.wholesaleDisputes], has("orders.view") && ["quotes", "Quote requests"], has("payouts.view") && ["payouts", "Bank payouts", c.supplierPayouts]].filter(Boolean)} />
     {tab === "wholesale" ? <WholesaleOversight onChanged={attention.reload} /> : tab === "quotes" ? <QuoteOversight /> : tab === "payouts" ? <SupplierPayouts onChanged={attention.reload} /> : <VerificationList kind="supplier" />}
   </DashboardLayout>;
 }
@@ -374,6 +382,7 @@ export function AdminPaymentsPage() {
 // Ikiguzi's own balance. Ikiguzi does not send this money itself: an admin moves it
 // from the payment provider's account to the company bank and records it here.
 function MvecWallet() {
+  const canRecord = useAdminHas()("wallet.manage");
   const wallet = useLoad(() => Promise.all([adminApi.getMvecWallet(), adminApi.getMvecWithdrawals()]), []);
   const [form, setForm] = useState({ amount: "", destination: "", note: "" });
   const [open, setOpen] = useState(false);
@@ -388,7 +397,7 @@ function MvecWallet() {
   };
   return <div className="data-card">
     <div className="data-card-head"><div><h3>Ikiguzi wallet</h3><span>What Ikiguzi keeps after sellers, suppliers, affiliates and provider fees, plus ad and subscription income.</span></div>
-      {w && Number(w.availableBalance) > 0 && <button type="button" className="outline-btn" onClick={() => setOpen(!open)}>Record a withdrawal</button>}</div>
+      {canRecord && w && Number(w.availableBalance) > 0 && <button type="button" className="outline-btn" onClick={() => setOpen(!open)}>Record a withdrawal</button>}</div>
     <Notice notice={notice} />
     {wallet.loading ? <Loading what="the wallet" /> : wallet.error ? <Failed error={wallet.error} retry={wallet.reload} /> : <div className="metric-grid">
       <Metric icon="wallet" label="Available" value={money(w?.availableBalance)} sub="From delivered orders" />
@@ -537,6 +546,7 @@ export function AdminAnalyticsPage() {
 
 // ─── Risk ──────────────────────────────────────────────────────────────────
 export function AdminRisk() {
+  const canHandle = useAdminHas()("risk.manage");
   const { loading, data, error, reload } = useLoad(adminApi.getRisk, [], 120_000);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState(null);
@@ -557,8 +567,8 @@ export function AdminRisk() {
           <div className="order-row-main"><b>{s.partyName}{s.partyRole ? ` · ${ROLE[s.partyRole]?.replace(/s$/, "") || s.partyRole}` : ""}</b><small>{s.area}: {s.signal}</small></div>
           <div className="order-row-meta"><Status value={s.level} label={`${s.level} risk`} /></div>
           <div className="order-row-actions">
-            {s.reportId && s.reportStatus === "PENDING" && <button type="button" className="outline-btn" disabled={busy === s.id} onClick={() => report(s, "INVESTIGATE")}>Investigating</button>}
-            {s.reportId && <><button type="button" className="gradient-btn" disabled={busy === s.id} onClick={() => report(s, "RESOLVED")}>Resolved</button><button type="button" className="outline-btn" disabled={busy === s.id} onClick={() => report(s, "REJECTED")}>Not a problem</button></>}
+            {canHandle && s.reportId && s.reportStatus === "PENDING" && <button type="button" className="outline-btn" disabled={busy === s.id} onClick={() => report(s, "INVESTIGATE")}>Investigating</button>}
+            {canHandle && s.reportId && <><button type="button" className="gradient-btn" disabled={busy === s.id} onClick={() => report(s, "RESOLVED")}>Resolved</button><button type="button" className="outline-btn" disabled={busy === s.id} onClick={() => report(s, "REJECTED")}>Not a problem</button></>}
             {s.link && <Link className="outline-btn" to={s.link}>Open</Link>}
           </div>
         </div>)}</div>}
@@ -592,6 +602,7 @@ export function AdminTrust() {
 // The subscription program: off until Ikiguzi has enough users. While off,
 // nobody is charged and every seller/supplier has every tool.
 function SubscriptionProgram() {
+  const canEdit = useAdminHas()("settings.manage");
   const ops = useLoad(() => Promise.all([adminApi.getOperationsSettings(), adminApi.getPlanInfo()]), []);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -622,16 +633,17 @@ function SubscriptionProgram() {
       {field("buyerPremiumPrice", "Buyer ad-free (RWF / month)", 500, 100000)}
       {field("freeProductLimit", "Free listing limit (products)", 1, 10000)}
     </div>
-    <div className="program-actions">
+    {canEdit && <div className="program-actions">
       <button type="button" className="outline-btn" disabled={busy} onClick={() => save({ sellerPremiumPrice: Number(form.sellerPremiumPrice), buyerPremiumPrice: Number(form.buyerPremiumPrice), freeProductLimit: Number(form.freeProductLimit) })}>{busy ? "Saving…" : "Save prices and limit"}</button>
       {on
         ? <button type="button" className="outline-btn" disabled={busy} onClick={() => save({ subscriptionsEnabled: false }, "Switch the subscription program off? Everyone gets every tool for free again and no renewals are charged. Active Premium plans keep their paid time.")}>Switch program off</button>
         : <button type="button" className="gradient-btn" disabled={busy} onClick={() => save({ subscriptionsEnabled: true }, `Switch the subscription program on? Free sellers and suppliers become limited to ${form.freeProductLimit} products and Premium tools need a ${money(form.sellerPremiumPrice)}/month plan. Tell your sellers before doing this.`)}>Switch program on</button>}
-    </div>
+    </div>}
   </div>;
 }
 
 export function AdminSubscriptionsPage() {
+  const has = useAdminHas();
   const { loading, data, error, reload } = useLoad(() => Promise.all([adminApi.getVendorSubscriptions({ limit: 200 }), adminApi.getBuyerSubscriptions({ limit: 200 })]), []);
   const [vendors, buyers] = data ? [data[0].data || [], data[1].data || []] : [[], []];
   const paid = [...vendors, ...buyers].filter((s) => s.planKey === "PREMIUM" && s.status === "Active");
@@ -639,7 +651,7 @@ export function AdminSubscriptionsPage() {
   const cols = [{ key: "holder", label: "Account" }, { key: "plan", label: "Plan" }, { key: "price", label: "Price", render: (r) => (r.price ? money(r.price) : "Free") }, { key: "billing", label: "Billing" }, { key: "renewal", label: "Renews" }, { key: "status", label: "Status", render: (r) => <Status value={r.status === "Active" ? "ACTIVE" : r.status} label={r.status} /> }];
   return <DashboardLayout admin>
     <Head eyebrow="GROWTH" title="Subscriptions" desc="Paid seller Premium and buyer ad-free plans. Plans renew and expire automatically." />
-    <SubscriptionProgram />
+    {has("settings.view") && <SubscriptionProgram />}
     {loading ? <Loading what="subscriptions" /> : error ? <Failed error={error} retry={reload} /> : <>
       <div className="metric-grid">
         <Metric icon="shop" label="Sellers on Premium" value={vendors.filter((s) => s.planKey === "PREMIUM" && s.status === "Active").length} />
@@ -655,6 +667,7 @@ export function AdminSubscriptionsPage() {
 // ─── Platform settings (live) ──────────────────────────────────────────────
 // Admin-set delay before sellers are paid automatically when the buyer stays silent.
 function AutoReleaseSetting({ onSaved }) {
+  const canEdit = useAdminHas()("settings.manage");
   const ops = useLoad(adminApi.getOperationsSettings, []);
   const [days, setDays] = useState("");
   const [replyDays, setReplyDays] = useState("");
@@ -675,7 +688,7 @@ function AutoReleaseSetting({ onSaved }) {
     {ops.loading ? <Loading what="the setting" /> : ops.error ? <Failed error={ops.error} retry={ops.reload} /> : <div className="form-row">
       <label className="field"><span>Pay sellers this many days after shipping</span><input type="number" min="0" max="30" step="1" value={days} onChange={(e) => setDays(e.target.value)} /></label>
       <label className="field"><span>Days a seller has to answer a problem report</span><input type="number" min="1" max="14" step="1" value={replyDays} onChange={(e) => setReplyDays(e.target.value)} /></label>
-      <button className="gradient-btn" disabled={busy || days === "" || replyDays === ""}>{busy ? "Saving…" : "Save"}</button>
+      {canEdit ? <button className="gradient-btn" disabled={busy || days === "" || replyDays === ""}>{busy ? "Saving…" : "Save"}</button> : <small className="tiny">View only: your role can't change settings.</small>}
     </div>}
   </form>;
 }
@@ -736,10 +749,12 @@ const typeLabel = (t, scope) => (t === "VENDOR" && scope === "WHOLESALE" ? "Supp
 const EMPTY_RULE = { ruleType: "CATEGORY", scope: "RETAIL", targetCategory: "", targetVendor: "", rateValue: 5, priority: 0, name: "", isActive: true };
 
 function useSellers() {
-  return useLoad(() => adminApi.getVendors({ pageSize: 100 }).then((r) => (r.data || []).map((v) => ({ id: String(v.user?._id || v.user?.id || v.user), name: v.businessName })).filter((v) => v.id).sort((a, b) => a.name.localeCompare(b.name))), []);
+  const can = useAdminHas()("sellers.view"); // the list only feeds the rule forms
+  return useLoad(() => !can ? Promise.resolve([]) : adminApi.getVendors({ pageSize: 100 }).then((r) => (r.data || []).map((v) => ({ id: String(v.user?._id || v.user?.id || v.user), name: v.businessName })).filter((v) => v.id).sort((a, b) => a.name.localeCompare(b.name))), []);
 }
 function useSuppliers() {
-  return useLoad(() => adminApi.getSuppliers({ pageSize: 100, verificationStatus: "VERIFIED" }).then((r) => (r.data || []).map((v) => ({ id: String(v.user?._id || v.user?.id || v.user), name: v.businessName })).filter((v) => v.id).sort((a, b) => a.name.localeCompare(b.name))), []);
+  const can = useAdminHas()("suppliers.view");
+  return useLoad(() => !can ? Promise.resolve([]) : adminApi.getSuppliers({ pageSize: 100, verificationStatus: "VERIFIED" }).then((r) => (r.data || []).map((v) => ({ id: String(v.user?._id || v.user?.id || v.user), name: v.businessName })).filter((v) => v.id).sort((a, b) => a.name.localeCompare(b.name))), []);
 }
 
 function SellerSelect({ value, onChange, sellers, required, label = "Seller" }) {
@@ -783,7 +798,7 @@ function RuleForm({ rule, sellers, maxRate, onClose, onSaved }) {
   </div>;
 }
 
-function CommissionSettings({ settings, onSaved }) {
+function CommissionSettings({ settings, onSaved, canEdit }) {
   const [form, setForm] = useState(settings);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -807,7 +822,7 @@ function CommissionSettings({ settings, onSaved }) {
       <label className="field"><span>Affiliate share (% of the commission)</span><input type="number" min="0" max="100" step="1" value={form.affiliateSharePercent} onChange={(e) => setForm({ ...form, affiliateSharePercent: e.target.value })} /></label>
     </div>
     <p className="tiny">Example, 100,000 RWF sale at the default rate: Ikiguzi commission {money(example)} → affiliate {money(example * n("affiliateSharePercent") / 100)} (only if the buyer came through an affiliate link), Ikiguzi keeps the rest{form.gatewayFeePayer === "MVEC" ? " minus the payment provider fee" : ""}.</p>
-    <button className="gradient-btn" disabled={busy}>{busy ? "Saving…" : "Save settings"}</button>
+    {canEdit ? <button className="gradient-btn" disabled={busy}>{busy ? "Saving…" : "Save settings"}</button> : <small className="tiny">View only: your role can't change commission settings.</small>}
   </form>;
 }
 
@@ -836,6 +851,7 @@ function SplitPreview({ sellers, scope }) {
 }
 
 export function AdminCommissionRules() {
+  const canEdit = useAdminHas()("commission.manage");
   const { loading, data, error, reload } = useLoad(adminApi.getCommissionRules, []);
   const sellers = useSellers();
   const suppliers = useSuppliers();
@@ -854,22 +870,22 @@ export function AdminCommissionRules() {
     try { await fn(); setNotice({ ok: true, text: okText }); reload(); } catch (err) { setNotice({ ok: false, text: extractErrorMessage(err) }); } finally { setBusy(""); }
   };
   return <DashboardLayout admin>
-    <Head eyebrow="MONEY" title="Commission rules" desc="Ikiguzi's commission per category, with optional special rates for individual sellers (retail) or suppliers (wholesale). Changes apply to new orders; paid orders keep their rate." action={<button type="button" className="gradient-btn" onClick={() => setEditing({ scope })}><Icon name="plus" /> New rule</button>} />
+    <Head eyebrow="MONEY" title="Commission rules" desc="Ikiguzi's commission per category, with optional special rates for individual sellers (retail) or suppliers (wholesale). Changes apply to new orders; paid orders keep their rate." action={canEdit && <button type="button" className="gradient-btn" onClick={() => setEditing({ scope })}><Icon name="plus" /> New rule</button>} />
     <Tabs label="Which sales" value={scope} onChange={(v) => { setScope(v); setTab("CATEGORY"); }} tabs={[["RETAIL", "Retail: buyers ← sellers"], ["WHOLESALE", "Wholesale: vendors ← suppliers"]]} />
     <Notice notice={notice} />
     {loading && !data ? <Loading what="commission rules" /> : error ? <Failed error={error} retry={reload} /> : <>
-      <CommissionSettings settings={data.settings} onSaved={reload} />
+      <CommissionSettings settings={data.settings} onSaved={reload} canEdit={canEdit} />
       <div className="data-card">
         <Tabs label="Rule type" value={tab} onChange={setTab} tabs={RULE_TYPES.map(([v]) => [v, typeLabel(v, scope), count(v)])} />
         {shown.length === 0 ? <div className="empty-state"><h3>No {typeLabel(tab, scope).toLowerCase()}s yet</h3><p>{tab === "GLOBAL" ? `Without a default rule, ${scope === "WHOLESALE" ? "wholesale orders" : "sales"} use the ${scope === "WHOLESALE" ? data.settings.defaultWholesaleCommissionPercent ?? 0 : data.settings.defaultCommissionPercent}% default above.` : tab === "CATEGORY" ? "Every category uses the default until you set a rate." : `${scope === "WHOLESALE" ? "Suppliers" : "Sellers"} pay their category rates unless you give them an override.`}</p><button type="button" className="outline-btn" onClick={() => setEditing({ ruleType: tab, scope })}>Add one</button></div>
           : <div className="orders-list">{shown.map((r) => <div className={`order-row ${r.isActive ? "" : "inactive-row"}`} key={r.id}>
             <div className="order-row-main"><b>{r.ruleType === "VENDOR" ? r.sellerName : r.ruleType === "CATEGORY" ? r.categoryName : "All sales"}{r.ruleType === "VENDOR" && r.categoryName ? ` · ${r.categoryName}` : r.ruleType === "VENDOR" ? " · all categories" : ""}</b><small>{r.name} · priority {r.priority}</small></div>
             <div className="order-row-meta"><strong>{Number(r.rateValue)}%</strong><Status value={r.isActive ? "ACTIVE" : "Off"} label={r.isActive ? "Active" : "Off"} /></div>
-            <div className="order-row-actions">
+            {canEdit && <div className="order-row-actions">
               <button type="button" className="outline-btn" onClick={() => setEditing(r)}>Edit</button>
               <button type="button" className="outline-btn" disabled={busy === r.id} onClick={() => act(() => adminApi.toggleCommissionRule(r._id, !r.isActive), r.isActive ? "Rule switched off." : "Rule switched on.", r.id)}>{r.isActive ? "Switch off" : "Switch on"}</button>
               <button type="button" className="danger-btn" disabled={busy === r.id} onClick={() => window.confirm("Delete this rule? Paid orders are not affected.") && act(() => adminApi.deleteCommissionRule(r._id), "Rule deleted.", r.id)}>Delete</button>
-            </div>
+            </div>}
           </div>)}</div>}
       </div>
       <SplitPreview sellers={parties} scope={scope} />
@@ -886,6 +902,7 @@ const ROLE_LABEL = { buyer: "Buyer", vendor: "Seller", supplier: "Supplier", aff
 const PRIORITY_TONE = { URGENT: "danger", HIGH: "pending", MEDIUM: "", LOW: "" };
 
 function CaseThread({ id, onChanged, onClose }) {
+  const canReply = useAdminHas()("support.reply");
   const { loading, data, error, reload } = useLoad(() => supportApi.getCaseById(id), [id]);
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
@@ -913,13 +930,14 @@ function CaseThread({ id, onChanged, onClose }) {
       <div className="case-message from-user"><b>{c.openedBy?.Fullname}</b><small>{dateTime(c.createdAt)}</small><p>{c.description}</p></div>
       {(c.comments || []).map((m, i) => { const mine = m.author?.role === "super_admin"; return <div key={i} className={`case-message ${mine ? "from-mvec" : "from-user"}`}><b>{mine ? `Ikiguzi · ${m.author?.Fullname}` : m.author?.Fullname}</b><small>{dateTime(m.createdAt)}</small><p>{m.message}</p></div>; })}
     </div>
-    {c.status !== "CLOSED" && <form onSubmit={send}>
+    {canReply && c.status !== "CLOSED" && <form onSubmit={send}>
       <label className="field"><span>Your reply</span><textarea rows={3} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write the answer they will see…" /></label>
       <div className="row-actions"><button className="gradient-btn" disabled={busy || !reply.trim()}>Send reply</button>
         {c.status !== "RESOLVED" && <button type="button" className="outline-btn" disabled={busy} onClick={() => setStatus("RESOLVED")}>Mark resolved</button>}
         <button type="button" className="outline-btn" disabled={busy} onClick={() => setStatus("CLOSED")}>Close</button></div>
     </form>}
-    {c.status === "CLOSED" && <button type="button" className="outline-btn" disabled={busy} onClick={() => setStatus("OPEN")}>Reopen</button>}
+    {canReply && c.status === "CLOSED" && <button type="button" className="outline-btn" disabled={busy} onClick={() => setStatus("OPEN")}>Reopen</button>}
+    {!canReply && <p className="tiny">View only: your role can't reply to support requests.</p>}
   </div>;
 }
 
