@@ -4,6 +4,7 @@ import Storefront from "../components/Storefront";
 import ProductImage from "../components/ProductImage";
 import { useMarketplace, GUEST_CART_KEY } from "../context/MarketplaceContext";
 import { useAuth } from "../context/AuthContext";
+import { logActivity } from "../lib/activityHistory";
 import { authApi } from "../API/auth";
 import { cartApi } from "../API/cart";
 import { productsApi } from "../API/products";
@@ -273,6 +274,7 @@ export default function Checkout() {
     clearCatalogCache(); // stock changed
     const orderId = res.order?.id;
     if (!orderId) throw new Error("Your order was placed. Open My orders to pay for it.");
+    if (user?.id) logActivity(String(user.id), { type: "order", orderId, items: (lines || items) });
     return orderId;
   }
 

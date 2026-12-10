@@ -6,7 +6,9 @@ import ThemeToggle from './ThemeToggle';
 import AccountMenu from './account/AccountMenu';
 import ExploreMenu from './ExploreMenu';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { loadCatalog } from '../services/catalogApi';
+import { loadCatalog, mapBackendProduct } from '../services/catalogApi';
+import { productsApi } from '../API/products';
+import { catalogApi } from '../API/catalog';
 import { useLanguage } from '../context/LanguageContext';
 import NotificationBell from './NotificationBell';
 import useOrderCount from '../lib/useOrderCount';
@@ -57,7 +59,28 @@ export default function Storefront({ children }) {
   useEffect(() => { setSuggestOpen(false); setMenuOpen(false); setSearchOpen(false); }, [location.pathname, location.search]);
 
   const query = search.trim().toLowerCase();
-  const suggestions = query ? catalog.products.filter((p) => `${p.name} ${p.brand || ''} ${p.vendor || ''} ${p.category || ''}`.toLowerCase().includes(query)).slice(0, 5) : [];
+  // The bar searches the whole marketplace: products (asked of the server, so none is missed),
+  // categories and stores. The products already loaded in the page answer first.
+  const [found, setFound] = useState({ q: '', products: [], categories: [] });
+  useEffect(() => {
+    if (query.length < 2) return undefined;
+    let alive = true;
+    const timer = setTimeout(() => {
+      Promise.allSettled([productsApi.browse({ q: query, limit: 5 }), catalogApi.search(query)]).then(([p, c]) => {
+        if (!alive) return;
+        setFound({
+          q: query,
+          products: p.status === 'fulfilled' ? (p.value.products || []).map(mapBackendProduct).filter(Boolean) : [],
+          categories: c.status === 'fulfilled' ? (Array.isArray(c.value) ? c.value : c.value?.categories || []).slice(0, 4) : [],
+        });
+      });
+    }, 250);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [query]);
+  const fromServer = found.q === query;
+  const local = query ? catalog.products.filter((p) => `${p.name} ${p.brand || ''} ${p.vendor || ''} ${p.category || ''}`.toLowerCase().includes(query)) : [];
+  const suggestions = [...(fromServer ? found.products : []), ...local].filter((p, i, all) => all.findIndex((x) => String(x.id) === String(p.id)) === i).slice(0, 5);
+  const categorySuggestions = query && fromServer ? found.categories : [];
   const storeSuggestions = query ? catalog.vendors.filter((v) => `${v.name} ${v.category}`.toLowerCase().includes(query)).slice(0, 3) : [];
   const submitSearch = () => {
     if (!search.trim()) return;
@@ -69,7 +92,7 @@ export default function Storefront({ children }) {
   const orderCount = useOrderCount(isBuyer, location.pathname);
   const notificationPath = NOTIFICATIONS_BY_ROLE[user?.role] || '/buyer/notifications';
   const links = [['/', t('home')], ['/shop', t('shop')]];
-  const explore = [['/deals', t('deals')], ['/vendors', t('vendors')], ['/buyer/recommendations', t('forYou')]];
+  const explore = [['/deals', t('deals')], ['/vendors', t('vendors')], ['/buyer/recommendations', t('forYou')], ...(isBuyer ? [['/history', 'History']] : [])];
   const activeCategory = location.pathname === '/shop' ? new URLSearchParams(location.search).get('category') || '' : '';
   const isActive = (to) => (to.includes('?') ? `${location.pathname}${location.search}` === to : location.pathname === to && !location.search.includes('deal='));
 
@@ -99,9 +122,10 @@ export default function Storefront({ children }) {
             />
           </form>
           {suggestOpen && query && <div className="site-suggest">
+            {categorySuggestions.map((c) => <Link key={`c-${c.id}`} to={`/shop?category=${encodeURIComponent(c.slug)}`} onClick={() => setSearch('')}><span className="site-suggest-avatar"><Icon name="tag" size={15} /></span><span><b>{c.name}</b><small>Category{c.path?.length > 1 ? ` · ${c.path.slice(0, -1).join(' › ')}` : ''}</small></span></Link>)}
             {suggestions.map((p) => <Link key={`p-${p.id}`} to={`/product/${p.id}`} onClick={() => setSearch('')}><ProductImage src={p.image} alt="" /><span><b>{p.name}</b><small>{p.category} · {money(p.price)}</small></span></Link>)}
             {storeSuggestions.map((v) => <Link key={`v-${v.id}`} to={`/vendors/${v.id}`} onClick={() => setSearch('')}><span className="site-suggest-avatar">{(v.name || 'S')[0]}</span><span><b>{v.name}</b><small>Store · {v.category}</small></span></Link>)}
-            {!suggestions.length && !storeSuggestions.length && <p>No matching products or stores</p>}
+            {!suggestions.length && !storeSuggestions.length && !categorySuggestions.length && <p>No matching products, categories or stores</p>}
             <button type="button" onClick={submitSearch}>See all results</button>
           </div>}
         </div>
@@ -135,26 +159,24 @@ export default function Storefront({ children }) {
       <div className="site-footer-main">
         <div className="site-footer-grid">
           <section className="site-footer-about" id="site-about" aria-labelledby="footer-about">
-            <Link to="/" className="site-logo">Ikiguzi</Link>
-            <h3 id="footer-about">Rwanda&apos;s marketplace</h3>
+            <div className="site-footer-brand">
+              <Link to="/" className="site-logo">Ikiguzi</Link>
+              <h3 id="footer-about">Marketplace</h3>
+            </div>
             <p>Discover trusted local products and sellers.</p>
           </section>
           <nav aria-label="Shop">
             <h3>Shop</h3>
             <Link to="/shop">All products</Link>
-            <Link to="/deals">Deals</Link>
-            <Link to="/vendors">Stores</Link>
           </nav>
           <nav aria-label="Help and orders">
             <h3>Help</h3>
             <Link to="/buyer/support">Customer support</Link>
             <Link to="/orders">Track an order</Link>
-            <Link to="/account/returns">Returns</Link>
           </nav>
         </div>
         <div className="site-footer-bottom">
           <small>© {new Date().getFullYear()} Ikiguzi. All rights reserved.</small>
-          <small className="site-footer-pay">MTN Mobile Money and Airtel Money</small>
           {user && <button type="button" className="link-btn" onClick={signOut}>Sign out</button>}
         </div>
       </div>

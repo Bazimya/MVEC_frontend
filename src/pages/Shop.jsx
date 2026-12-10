@@ -110,17 +110,18 @@ export default function Shop() {
   return <Storefront><main className="catalog-page">
     <div className="catalog-head">
       <div>
-        {category && <nav className="breadcrumbs" aria-label="Category path">
-          <button type="button" className="text-btn" onClick={() => chooseCategory('')}>All categories</button>
-          {category.path.map((c, i) => <span key={c.id}> › {i === category.path.length - 1 ? <b>{c.name}</b> : <button type="button" className="text-btn" onClick={() => chooseCategory(c.slug)}>{c.name}</button>}</span>)}
-        </nav>}
-        <span className="eyebrow">Ikiguzi MARKETPLACE</span>
-        <h1>{dealsOnly ? 'Deals' : category?.name || (cat && result?.notFound ? cat : 'Shop products')}</h1>
-        <p>{q ? `Results for “${q}”` : category?.description || 'Search by name, brand, category or specification.'}</p>
+        <nav className="breadcrumbs" aria-label="Category path">
+          {category || dealsOnly || q || cat
+            ? <button type="button" className="text-btn" onClick={() => setParams({}, { replace: true })}>All categories</button>
+            : <strong className="crumb-here" aria-current="page">All categories</strong>}
+          {category
+            ? category.path.map((c, i) => <span key={c.id}> › {i === category.path.length - 1 ? <strong className="crumb-here" aria-current="page">{c.name}</strong> : <button type="button" className="text-btn" onClick={() => chooseCategory(c.slug)}>{c.name}</button>}</span>)
+            : (dealsOnly || q || cat) && <span> › <strong className="crumb-here" aria-current="page">{dealsOnly ? 'Deals' : q ? `Results for “${q}”` : result?.notFound ? cat : 'Shop'}</strong></span>}
+        </nav>
       </div>
       <form className="catalog-search" role="search" onSubmit={(e) => { e.preventDefault(); update({ q: searchText.trim() }); }}>
         <Icon name="search" />
-        <input value={searchText} onChange={(e) => setSearchText(e.target.value)} onBlur={() => searchText.trim() !== q && update({ q: searchText.trim() })} placeholder="Search the marketplace…" aria-label="Search products" maxLength={100} />
+        <input value={searchText} onChange={(e) => setSearchText(e.target.value)} onBlur={() => searchText.trim() !== q && update({ q: searchText.trim() })} placeholder={category ? `Search in ${category.name}…` : 'Search the marketplace…'} aria-label="Search products" maxLength={100} />
       </form>
     </div>
     <div className="catalog-layout">
