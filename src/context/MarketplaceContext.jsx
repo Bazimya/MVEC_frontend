@@ -4,6 +4,7 @@ import { wishlistApi } from '../API/wishlist';
 import { extractErrorMessage } from '../API/client';
 import { resolveImageUrl } from '../utils/imageUrl';
 import { useAuth } from './AuthContext';
+import { logActivity } from '../lib/activityHistory';
 
 const MarketplaceContext = createContext(null);
 
@@ -71,6 +72,8 @@ export function MarketplaceProvider({ children }) {
 
   const [cart, setCart] = useState(() => readJson(GUEST_CART_KEY).map(fromGuestItem));
   const [wishlist, setWishlist] = useState([]);
+  const cartRef = useRef(cart); // the cart as it is right now, for the history of what was removed
+  cartRef.current = cart;
   // 'loading' | 'ready' | 'error': whether the account's wishlist has come from the server,
   // so a page never shows a guessed count.
   const [wishlistStatus, setWishlistStatus] = useState('loading');
@@ -199,6 +202,7 @@ export function MarketplaceProvider({ children }) {
     try {
       const res = await cartApi.add(id, amount);
       setCart(normalizeServerCart(res?.cart));
+      logActivity(userId, { type: 'cart_add', product: { ...product, id }, qty: amount });
       return { ok: true, message: 'Added to your cart.' };
     } catch (err) {
       return { ok: false, message: extractErrorMessage(err) };
@@ -207,6 +211,7 @@ export function MarketplaceProvider({ children }) {
 
   const removeFromCart = useCallback(async (id) => {
     const key = String(id);
+    const gone = cartRef.current.find((x) => x.id === key);
     if (!userId) {
       setCart((prev) => saveGuestCart(prev.filter((x) => x.id !== key)));
       return { ok: true, message: '' };
@@ -214,6 +219,7 @@ export function MarketplaceProvider({ children }) {
     try {
       const res = await cartApi.remove(key);
       setCart(normalizeServerCart(res?.cart));
+      if (gone) logActivity(userId, { type: 'cart_remove', product: gone, qty: gone.qty });
       return { ok: true, message: '' };
     } catch (err) {
       return { ok: false, message: extractErrorMessage(err) };
@@ -235,6 +241,7 @@ export function MarketplaceProvider({ children }) {
     try {
       const res = await cartApi.updateQuantity(key, next);
       setCart(normalizeServerCart(res?.cart));
+      if (line) logActivity(userId, { type: 'cart_qty', product: line, from: line.qty, qty: next });
       return { ok: true, message: '' };
     } catch (err) {
       return { ok: false, message: extractErrorMessage(err) };
@@ -259,6 +266,7 @@ export function MarketplaceProvider({ children }) {
     if (!userId) return false;
     const id = String(product.id || product._id);
     const exists = wishlist.some((x) => String(x.id) === id);
+    logActivity(userId, { type: exists ? 'wish_remove' : 'wish_add', product: { ...product, id } });
     // Update the screen immediately, then sync with the account.
     setWishlist((prev) => (exists
       ? prev.filter((x) => String(x.id) !== id)

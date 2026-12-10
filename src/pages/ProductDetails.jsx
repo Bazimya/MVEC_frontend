@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { logActivity } from '../lib/activityHistory';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Storefront from '../components/Storefront';
 import { loadCatalog, mapBackendProduct, asVariantLine } from '../services/catalogApi';
@@ -19,6 +20,8 @@ const Stars = ({ value }) => {
 export default function ProductDetails() {
   const { id } = useParams();
   const { user } = useAuth();
+  const userRef = useRef(null);
+  userRef.current = user?.id ? String(user.id) : null;
   const navigate = useNavigate();
   const location = useLocation();
   const { addToCart, toggleWishlist, isWishlisted } = useMarketplace();
@@ -52,6 +55,7 @@ export default function ProductDetails() {
         if (!alive) return;
         setProduct(product);
         setActiveImage(product?.image || '');
+        if (product?.id && userRef.current) logActivity(userRef.current, { type: 'view', product });
       })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };

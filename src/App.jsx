@@ -12,6 +12,7 @@ import LocationPrompt from "./components/LocationPrompt";
 // Each page loads on demand, so the first visit downloads only what it shows.
 const Home = lazy(() => import("./pages/Home"));
 const Deals = lazy(() => import("./pages/Deals"));
+const History = lazy(() => import("./pages/History"));
 const Advertise = lazy(() => import("./pages/Advertise"));
 const MyReturns = lazy(() => import("./pages/account/MyReturns"));
 const ShopSettings = lazy(() => import("./pages/account/ShopSettings"));
@@ -81,7 +82,7 @@ export default function App() {
   return (
     <>
     <ReferralCapture />
-    <Suspense fallback={<div className="loading-screen">Loading Ikiguzi…</div>}>
+    <Suspense fallback={<div className="loading-screen" role="status" aria-busy="true"><span className="sr-only">Loading Ikiguzi</span></div>}>
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Login />} />
@@ -90,6 +91,7 @@ export default function App() {
       <Route path="/shop" element={<Shop />} />
       <Route path="/compare" element={<Compare />} />
       <Route path="/deals" element={<Deals />} />
+      <Route path="/history" element={<History />} />
       <Route path="/advertise" element={<Advertise />} />
       <Route path="/product/:id" element={<ProductDetails />} />
       <Route path="/vendors" element={<Vendors />} />
