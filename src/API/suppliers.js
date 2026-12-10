@@ -68,12 +68,18 @@ export const suppliersApi = {
     client.post("/suppliers/me/finance/payouts", payload).then((r) => r.data),
   getTeam: () =>
     client.get("/suppliers/me/team").then((r) => r.data),
+  getTeamSummary: () =>
+    client.get("/suppliers/me/team/summary").then((r) => r.data),
+  getTeamActivity: (params = {}) =>
+    client.get("/suppliers/me/team/activity", { params }).then((r) => r.data),
   addTeamMember: (payload) =>
     client.post("/suppliers/me/team", payload).then((r) => r.data),
   updateTeamMember: (id, payload) =>
     client.patch(`/suppliers/me/team/${id}`, payload).then((r) => r.data),
   removeTeamMember: (id) =>
     client.delete(`/suppliers/me/team/${id}`).then((r) => r.data),
+  resetTeamPassword: (id, password) =>
+    client.post(`/suppliers/me/team/${id}/password`, { password }).then((r) => r.data),
   getReviews: (params) =>
     client.get("/suppliers/me/reviews", { params }).then((r) => r.data),
 };

@@ -12,7 +12,10 @@ export function useNavCategories() {
   return { groups, loading, error, reload };
 }
 
-const shopLink = (name) => `/shop?category=${encodeURIComponent(name)}`;
+// By slug (unique), so two subcategories with the same name never mix.
+const keyOf = (c) => c.slug || c.name;
+const shopLink = (c) => `/shop?category=${encodeURIComponent(keyOf(c))}`;
+const isActive = (active, c) => active === keyOf(c) || active === c.name;
 
 /** What goes inside the menu: loading, a retry on error, an empty note, or the categories. */
 function CategoryList({ menu, active, onPick }) {
@@ -28,11 +31,11 @@ function CategoryList({ menu, active, onPick }) {
     <div className="cats-grid">
       {groups.map((g) => (
         <div className="cats-group" key={g.id || g.name}>
-          <Link to={shopLink(g.name)} onClick={onPick} className={'cats-main' + (active === g.name ? ' is-active' : '')} aria-current={active === g.name ? 'page' : undefined}>
+          <Link to={shopLink(g)} onClick={onPick} className={'cats-main' + (isActive(active, g) ? ' is-active' : '')} aria-current={isActive(active, g) ? 'page' : undefined}>
             {g.name}{g.productCount > 0 && <em>{g.productCount}</em>}
           </Link>
           {g.children.map((c) => (
-            <Link key={c.id || c.name} to={shopLink(c.name)} onClick={onPick} className={'cats-sub' + (active === c.name ? ' is-active' : '')} aria-current={active === c.name ? 'page' : undefined}>
+            <Link key={c.id || c.name} to={shopLink(c)} onClick={onPick} className={'cats-sub' + (isActive(active, c) ? ' is-active' : '')} aria-current={isActive(active, c) ? 'page' : undefined}>
               {c.name}{c.productCount > 0 && <em>{c.productCount}</em>}
             </Link>
           ))}

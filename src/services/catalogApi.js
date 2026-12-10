@@ -53,6 +53,10 @@ export function mapBackendProduct(p) {
     variants: Array.isArray(p.variants) ? p.variants.map((v) => ({ ...v, image: v.image ? resolveImageUrl(v.image) : '' })) : [],
     variantOptions: Array.isArray(p.variantOptions) ? p.variantOptions : [],
     sellerBadges: Array.isArray(p.sellerBadges) ? p.sellerBadges : [],
+    // From the category template: [{ slug, name, display }] and the breadcrumb [{ id, name, slug }].
+    specifications: Array.isArray(p.specifications) ? p.specifications : [],
+    categoryPath: Array.isArray(p.categoryPath) ? p.categoryPath : [],
+    categorySlug: category.slug || '',
     // Sold by a supplier (wholesaler): shown as "Supplier · bulk orders".
     bulkSeller: Boolean(p.bulkSeller),
     attributes: {

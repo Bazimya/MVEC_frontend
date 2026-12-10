@@ -20,6 +20,7 @@ const RULES = [
   ['/admin/riders', 'riders.view'],
   ['/admin/products', 'products.view'],
   ['/admin/categories', 'categories.manage'],
+  ['/admin/catalog', 'categories.manage'], // Categories & Attributes (main's dynamic categories)
   ['/admin/orders', 'orders.view'],
   ['/admin/deliveries', 'orders.view'],
   ['/admin/disputes', 'disputes.view'],

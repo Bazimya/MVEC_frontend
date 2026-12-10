@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { categoriesApi } from "../API/categories";
 import { extractErrorMessage } from "../API/client";
 import { useAuth } from "../context/AuthContext";
+import { catalogApi, flattenTree } from "../API/catalog";
+import RequestCategoryModal from "./catalog/RequestCategoryModal";
 
-// One category picker for the whole app. Categories come from Ikiguzi's list;
-// if the right one is missing, sellers, suppliers and admins can add it right
-// here and it is selected at once and appears in every other picker.
+// One category picker for the whole app. Categories come from Ikiguzi's tree,
+// shown with their path ("Electronics › Laptops & Computers"). If the right one
+// is missing, admins add it here; sellers and suppliers ask Ikiguzi for it.
 //
 // valueKey "id" stores the category id (products, commission rules);
 // valueKey "name" stores the name (business category on a profile, wholesale products).
@@ -14,7 +16,7 @@ const CHANGED = "mvec:categories-changed";
 let cached = null;
 
 function load(force = false) {
-  if (!cached || force) cached = categoriesApi.getAll().then((r) => (r.categories || r.data || []).filter((c) => c.active !== false).map((c) => ({ id: String(c.id || c._id), name: c.name })).sort((a, b) => a.name.localeCompare(b.name))).catch((err) => { cached = null; throw err; });
+  if (!cached || force) cached = catalogApi.tree().then((r) => flattenTree(r.categories || []).map((c) => ({ id: c.id, name: c.name, label: c.path.join(" › ") }))).catch((err) => { cached = null; throw err; });
   return cached;
 }
 
@@ -25,6 +27,7 @@ export default function CategorySelect({ value, onChange, valueKey = "id", label
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const isAdmin = user?.role === "super_admin";
   const canCreate = allowCreate && ["vendor", "supplier", "super_admin"].includes(user?.role);
 
   useEffect(() => {
@@ -70,9 +73,10 @@ export default function CategorySelect({ value, onChange, valueKey = "id", label
     {!adding ? <select id={id || `${name}-select`} aria-labelledby={`${id || name}-label`} name={name} value={legacy ? value : value || ""} onChange={pick} required={required}>
       <option value="">{placeholder}</option>
       {legacy && <option value={legacy}>{legacy}</option>}
-      {list.map((c) => <option key={c.id} value={keyOf(c)}>{c.name}</option>)}
-      {canCreate && <option value={NEW}>+ Add a new category…</option>}
+      {list.map((c) => <option key={c.id} value={keyOf(c)}>{c.label || c.name}</option>)}
+      {canCreate && <option value={NEW}>{isAdmin ? "+ Add a new category…" : "+ Ask Ikiguzi for a category…"}</option>}
     </select>
+      : !isAdmin ? <RequestCategoryModal onClose={() => setAdding(false)} />
       : <div className="category-add">
         <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="New category name" aria-label="New category name" maxLength={80}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); create(); } if (e.key === "Escape") setAdding(false); }} />

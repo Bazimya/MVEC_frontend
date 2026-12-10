@@ -20,6 +20,7 @@ const Login = lazy(() => import("./pages/Login"));
 const Signup = lazy(() => import("./pages/Signup"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const Shop = lazy(() => import("./pages/Shop"));
+const Compare = lazy(() => import("./pages/Compare"));
 const ProductDetails = lazy(() => import("./pages/ProductDetails"));
 const Cart = lazy(() => import("./pages/Cart"));
 const Wishlist = lazy(() => import("./pages/Wishlist"));
@@ -38,6 +39,7 @@ const PlatformOperations = lazy(() => import("./pages/PlatformOperations"));
 const VendorNetwork = lazy(() => import("./pages/VendorNetwork"));
 const VendorAffiliate = lazy(() => import("./pages/VendorAffiliate"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const CatalogAdmin = lazy(() => import("./pages/admin/CatalogAdmin"));
 const BecomeSeller = lazy(() => import("./pages/BecomeSeller"));
 const SellerOrderDetail = lazy(() => import("./pages/SellerOrderDetail"));
 const AdminTransfers = lazy(() => import("./pages/AdminTransfers"));
@@ -86,6 +88,7 @@ export default function App() {
       <Route path="/signup" element={<Signup />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/shop" element={<Shop />} />
+      <Route path="/compare" element={<Compare />} />
       <Route path="/deals" element={<Deals />} />
       <Route path="/advertise" element={<Advertise />} />
       <Route path="/product/:id" element={<ProductDetails />} />
@@ -684,6 +687,15 @@ export default function App() {
         path="/admin/reports"
         element={
           <Navigate to="/admin/analytics" replace />
+        }
+      />
+      <Route path="/admin/categories" element={<Navigate to="/admin/catalog/categories" replace />} />
+      <Route
+        path="/admin/catalog/:tab?"
+        element={
+          <RequireAuth roles={["super_admin"]}>
+            <CatalogAdmin />
+          </RequireAuth>
         }
       />
       <Route

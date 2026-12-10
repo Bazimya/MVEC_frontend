@@ -26,6 +26,8 @@ const toProductPayload = (payload) => {
     "lowStockThreshold", "status", "storeId",
     // Flash deal (dealPrice null ends it).
     "dealPrice", "dealStartsAt", "dealEndsAt", "dealQuantity",
+    // Specifications from the category's template ({ attributeSlug: value }).
+    "specs",
   ];
   const result = Object.fromEntries(editableFields
     .filter((key) => rest[key] !== undefined)
@@ -37,6 +39,10 @@ const toProductPayload = (payload) => {
 };
 
 export const productsApi = {
+  // Server-side shop: { products, total, page, pages, limit, priceRange, category }.
+  browse: (params) => client.get("/products/browse", { params }).then((r) => r.data),
+  // 2–4 ids: { fields: [{ slug, name }], products: [{ ...product, compare: { slug: text } }] }.
+  compare: (ids) => client.get("/products/compare", { params: { ids: ids.join(",") } }).then((r) => r.data),
   getAll: (params) =>
     client.get("/products", { params }).then((r) => r.data),
   getById: (id) => {

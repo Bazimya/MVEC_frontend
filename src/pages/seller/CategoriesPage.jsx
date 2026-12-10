@@ -1,17 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import Icon from '../../components/Icon';
-import { categoriesApi } from '../../API/categories';
+import { catalogApi } from '../../API/catalog';
 import { productsApi } from '../../API/products';
-import { PageHead, Loading, EmptyState, Metric, FormModal, matches, useNotice } from './shared';
+import { PageHead, Loading, EmptyState, StatusPill, useNotice, dateDMY } from './shared';
 import { useLoader } from '../../lib/useLoader';
+import RequestCategoryModal from '../../components/catalog/RequestCategoryModal';
+import ProductImage from '../../components/ProductImage';
 
 const idOf = c => String(c?.id || c?._id || c || '');
 
 // Flat category list -> [{...parent, children: [...]}], keeping API order.
 export function buildCategoryTree(categories) {
   const byId = {};
-  categories.forEach(c => { byId[idOf(c)] = { ...c, children: [] }; });
+  categories.forEach(c => { byId[idOf(c)] = { ...c, id: idOf(c), children: [] }; });
   const roots = [];
   categories.forEach(c => {
     const parent = c.parentId && byId[idOf(c.parentId)];
@@ -21,112 +21,114 @@ export function buildCategoryTree(categories) {
   return roots;
 }
 
+const REQUEST_LABEL = { PENDING: 'Waiting', UNDER_REVIEW: 'Under review', APPROVED: 'Approved', REJECTED: 'Rejected', MERGED: 'Use another category' };
+
+/**
+ * /vendor/categories: the seller's own collections (Summer Collection, Best
+ * Sellers…, shown on their store) and the categories they asked Ikiguzi for.
+ * Marketplace categories themselves belong to Ikiguzi.
+ */
 export default function CategoriesPage() {
-  const { data, loading, error, reload } = useLoader(['vendor', 'categories'], () => Promise.all([
-    categoriesApi.getAll({ withCounts: true }).then(r => r.categories || []),
-    productsApi.getVendorProducts().then(r => r.products || []).catch(() => []),
-  ]).then(([categories, products]) => ({ categories, products })));
-  const [q, setQ] = useState('');
-  const [open, setOpen] = useState({});
-  const [adding, setAdding] = useState(null);
+  const { data, loading, error, reload } = useLoader(['vendor', 'collections'], () => Promise.all([
+    catalogApi.myCollections(),
+    catalogApi.myRequests(),
+    productsApi.getVendorProducts(),
+  ]).then(([c, r, p]) => ({ collections: c.collections || [], requests: r.requests || [], products: p.products || [] })));
+  const [editing, setEditing] = useState(null);
+  const [asking, setAsking] = useState(false);
   const notice = useNotice();
 
-  const view = useMemo(() => {
-    if (!data) return null;
-    const mine = {};
-    data.products.forEach(p => { const k = idOf(p.category); mine[k] = (mine[k] || 0) + 1; });
-    const known = new Set(data.categories.map(idOf));
-    const orphaned = data.products.filter(p => !known.has(idOf(p.category))).length;
-    const tree = buildCategoryTree(data.categories).map(root => {
-      const children = root.children.map(ch => ({ ...ch, mine: mine[idOf(ch)] || 0 }));
-      return {
-        ...root,
-        children,
-        mine: (mine[idOf(root)] || 0) + children.reduce((s, ch) => s + ch.mine, 0),
-        market: (root.productCount || 0) + children.reduce((s, ch) => s + (ch.productCount || 0), 0),
-      };
-    });
-    return { tree, orphaned, usedCount: Object.keys(mine).filter(k => known.has(k)).length };
-  }, [data]);
+  const products = data?.products || [];
+  const byId = useMemo(() => new Map(products.map(p => [idOf(p), p])), [products]);
 
-  // A parent stays visible when it or one of its subcategories matches.
-  const shown = useMemo(() => {
-    if (!view) return [];
-    return view.tree
-      .map(root => {
-        const kids = root.children.filter(ch => matches(q, ch.name));
-        return matches(q, root.name) ? root : kids.length ? { ...root, children: kids, forcedOpen: true } : null;
-      })
-      .filter(Boolean);
-  }, [view, q]);
-
-  const parentOptions = (view?.tree || []).map(r => [idOf(r), r.name]);
-  const addFields = [
-    { name: 'name', label: 'Category name', required: true, placeholder: 'e.g. Smartphones' },
-    { name: 'parentId', label: 'Parent category', type: 'select', placeholder: 'None (top-level category)', options: parentOptions },
-    { name: 'description', label: 'Description', type: 'textarea', rows: 2, placeholder: 'Optional: what belongs in this category' },
-  ];
-
-  const productsLink = id => `/vendor/products?category=${id}`;
+  const remove = async c => {
+    if (!window.confirm(`Delete the collection “${c.name}”? Its products stay in your catalog.`)) return;
+    try { await catalogApi.removeCollection(c.id); notice.success('Collection deleted.'); reload(); }
+    catch (err) { notice.fail(err); }
+  };
 
   return <>
-    <PageHead title="Categories" desc="Marketplace categories your products can be listed in. Categories are shared across Ikiguzi; editing and removing them is handled by Ikiguzi admins."
-      action={<button type="button" className="gradient-btn" onClick={() => setAdding({ parentId: '' })}><Icon name="plus" /> Add category</button>} />
+    <PageHead title="Collections" desc="Group your own products for your store, such as Best Sellers or Clearance. Marketplace categories are kept by Ikiguzi; ask for one if yours is missing."
+      action={<div className="row-actions">
+        <button type="button" className="outline-btn" onClick={() => setAsking(true)}>Ask for a category</button>
+        <button type="button" className="gradient-btn" onClick={() => setEditing({})}>New collection</button>
+      </div>} />
     {notice.banner}
     {loading && !data && <Loading />}
     {error && <div className="form-error">{error}</div>}
-    {view && <>
-      <div className="metric-grid">
-        <Metric label="Marketplace categories" value={data.categories.length} icon="tag" sub={`${view.tree.length} top-level`} />
-        <Metric label="You sell in" value={view.usedCount} icon="shop" sub={`of ${data.categories.length} categories`} />
-        <Metric label="Need a category" value={view.orphaned} icon="bell" sub={view.orphaned ? 'Products in a disabled category' : 'All products categorized'} />
+    {data && <>
+      <div className="data-card">
+        <div className="data-card-head"><div><h3>My collections</h3><span>Shown on your store page when visible.</span></div></div>
+        {!data.collections.length ? <EmptyState title="No collections yet" text="Create one and choose the products that belong in it." /> :
+          <div className="collection-list">{data.collections.map(c => <article key={c.id} className="collection-card">
+            <div><b>{c.name}</b> <StatusPill value={c.visible ? 'ACTIVE' : 'HIDDEN'} /><small className="tiny seller-block">{c.products.length} product{c.products.length === 1 ? '' : 's'}{c.description ? ` · ${c.description}` : ''}</small></div>
+            <div className="collection-thumbs">{c.products.slice(0, 5).map(id => byId.get(id) && <ProductImage key={id} src={byId.get(id).media?.mainImage} alt={byId.get(id).name} />)}</div>
+            <span className="row-actions">
+              <button type="button" className="table-action-btn" onClick={() => setEditing(c)}>Edit</button>
+              <button type="button" className="table-action-btn danger" onClick={() => remove(c)}>Delete</button>
+            </span>
+          </article>)}</div>}
       </div>
-      <div className="dash-toolbar">
-        <div className="dash-filter"><Icon name="search" /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search categories and subcategories" /></div>
+      <div className="data-card">
+        <div className="data-card-head"><div><h3>Category requests</h3><span>What you asked Ikiguzi to add, and the answer.</span></div></div>
+        {!data.requests.length ? <EmptyState title="No requests" text="If no category fits your products, ask Ikiguzi to add one." /> :
+          <table className="data-table"><thead><tr><th>Category</th><th>Under</th><th>Sent</th><th>Answer</th></tr></thead><tbody>
+            {data.requests.map(r => <tr key={r.id}>
+              <td data-label="Category"><b>{r.name}</b></td>
+              <td data-label="Under">{r.parentName || 'Top level'}</td>
+              <td data-label="Sent">{dateDMY(r.createdAt)}</td>
+              <td data-label="Answer"><StatusPill value={REQUEST_LABEL[r.status] || r.status} />
+                {r.categoryName && <small className="tiny seller-block">{r.status === 'MERGED' ? `Use “${r.categoryName}”` : `Now available as “${r.categoryName}”`}</small>}
+                {r.reviewNote && <small className="tiny seller-block">{r.reviewNote}</small>}</td>
+            </tr>)}
+          </tbody></table>}
       </div>
-      {view.tree.length === 0
-        ? <EmptyState title="No categories yet" text="Add the first category for your products." />
-        : <div className="data-card seller-cat-card">
-          <div className="seller-cat-row seller-cat-head" aria-hidden="true">
-            <span>Category</span><span>Your products</span><span>On Ikiguzi</span><span />
-          </div>
-          {shown.length === 0 && <p className="tiny seller-cat-empty">No categories match “{q}”.</p>}
-          {shown.map(root => {
-            const id = idOf(root);
-            const isOpen = root.forcedOpen || open[id];
-            return <div className={'seller-cat-group' + (isOpen ? ' open' : '')} key={id}>
-              <div className="seller-cat-row">
-                <button type="button" className="seller-cat-name" onClick={() => setOpen(o => ({ ...o, [id]: !o[id] }))} aria-expanded={!!isOpen} disabled={!root.children.length}>
-                  <Icon name="arrow" size={12} />
-                  <b>{root.name}</b>
-                  {root.children.length > 0 && <small>{root.children.length} sub</small>}
-                </button>
-                <span className={root.mine ? 'seller-cat-mine' : 'muted'}>{root.mine}</span>
-                <span className="muted">{root.market}</span>
-                <span className="seller-cat-actions">
-                  {root.mine > 0 && <Link to={productsLink(id)} className="table-action-btn">View</Link>}
-                  <button type="button" className="table-action-btn" onClick={() => setAdding({ parentId: id })} title={`Add a subcategory to ${root.name}`}>+ Sub</button>
-                </span>
-              </div>
-              {isOpen && root.children.map(ch => <div className="seller-cat-row seller-cat-child" key={idOf(ch)}>
-                <span className="seller-cat-name"><b>{ch.name}</b></span>
-                <span className={ch.mine ? 'seller-cat-mine' : 'muted'}>{ch.mine}</span>
-                <span className="muted">{ch.productCount || 0}</span>
-                <span className="seller-cat-actions">{ch.mine > 0 && <Link to={productsLink(idOf(ch))} className="table-action-btn">View</Link>}</span>
-              </div>)}
-            </div>;
-          })}
-        </div>}
     </>}
-    {adding && <FormModal title={adding.parentId ? 'Add subcategory' : 'Add category'}
-      subtitle="New categories are available to every seller right away. If it already exists, the existing one is used."
-      fields={addFields} initial={adding} submitLabel="Add category" onClose={() => setAdding(null)}
-      onSubmit={async form => {
-        const res = await categoriesApi.create({ name: form.name, parentId: form.parentId || null, description: form.description || undefined });
-        setAdding(null);
-        if (form.parentId) setOpen(o => ({ ...o, [form.parentId]: true }));
-        notice.success(res.alreadyExisted ? res.message : `Category “${res.category?.name}” added.`);
-        reload();
-      }} />}
+    {editing && <CollectionModal collection={editing} products={products} onClose={() => setEditing(null)} onSaved={msg => { setEditing(null); notice.success(msg); reload(); }} />}
+    {asking && <RequestCategoryModal onClose={() => setAsking(false)} onSent={() => reload()} />}
   </>;
+}
+
+function CollectionModal({ collection, products, onClose, onSaved }) {
+  const [form, setForm] = useState({ name: collection.name || '', description: collection.description || '', visible: collection.visible !== false, products: collection.products || [] });
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const shown = products.filter(p => !q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = id => setForm(f => ({ ...f, products: f.products.includes(id) ? f.products.filter(x => x !== id) : [...f.products, id] }));
+  const submit = async e => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      if (collection.id) await catalogApi.updateCollection(collection.id, form);
+      else await catalogApi.createCollection(form);
+      onSaved(collection.id ? 'Collection saved.' : 'Collection created.');
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Could not save the collection.');
+      setBusy(false);
+    }
+  };
+  return <div className="modal-backdrop" onMouseDown={onClose}>
+    <form className="modal seller-modal" onMouseDown={e => e.stopPropagation()} onSubmit={submit}>
+      <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>
+      <h2>{collection.id ? 'Edit collection' : 'New collection'}</h2>
+      {error && <div className="form-error">{error}</div>}
+      <div className="seller-form-grid">
+        <label className="field"><span>Name *</span><input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} required minLength={2} maxLength={80} placeholder="e.g. Best Sellers" /></label>
+        <label className="field"><span>Description</span><input value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} maxLength={500} /></label>
+        <label className="seller-check"><input type="checkbox" checked={form.visible} onChange={e => setForm(f => ({ ...f, visible: e.target.checked }))} /> Show it on my store</label>
+        <div className="field"><span>Products ({form.products.length} chosen)</span>
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search my products" />
+          <div className="collection-picker">{shown.map(p => <label key={idOf(p)} className={form.products.includes(idOf(p)) ? 'on' : ''}>
+            <input type="checkbox" checked={form.products.includes(idOf(p))} onChange={() => toggle(idOf(p))} />
+            <ProductImage src={p.media?.mainImage} alt="" /><span>{p.name}</span>
+          </label>)}</div>
+        </div>
+      </div>
+      <div className="modal-actions">
+        <button type="button" className="outline-btn" onClick={onClose}>Cancel</button>
+        <button type="submit" className="gradient-btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+      </div>
+    </form>
+  </div>;
 }
